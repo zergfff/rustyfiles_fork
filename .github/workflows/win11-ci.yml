@@ -5,7 +5,15 @@ name: Win11 CI
 on:
   push:
     branches: [win11/main, "win11/**"]
+    paths-ignore:
+      - "docs/**"
+      - "reference/**"
+      - "**.md"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "reference/**"
+      - "**.md"
   workflow_dispatch:
 
 concurrency:

@@ -39,8 +39,9 @@ Local work tree: `/opt/rustyfiles/work`, branch `win11/main`, remote `origin=/op
 
 - [x] clone + baseline commit recorded
 - [x] repo/build/license/CI read
-- [ ] GitHub fork + remote (blocked on user GitHub authorization)
-- [ ] first Windows CI run (blocked on fork)
+- [x] GitHub fork + remote (`zergfff/rustyfiles_fork`)
+- [x] first Windows CI run: tests 37m46s, build-x64 29m47s, both green (run 52575490782)
+- [x] first portable artifact: `win11-explorer-clone-1.3.6-beta.1-b8917f6-win-x64-portable.zip`, 46,780,937 bytes, SHA-256 `C7A4D8DB75DAA38502B4139470BD41F63D633859E7BF78ACBA5AE1997CDC44CE` (exes PE32+ x86-64 verified)
 - [x] first feature matrix + extra-feature inventory (first pass)
 - [x] performance baseline plan (upstream has a built-in A/B bench: `crates/rf-app/src/bench.rs`, `rf_win::bench`, folders `rf-bench 1000/10000/100000`)
 - [ ] reference screenshots (need user)
