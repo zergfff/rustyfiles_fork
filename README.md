@@ -24,6 +24,12 @@
   <a href="docs/readme/README.uz.md">Oʻzbekcha</a>
 </p>
 
+> **Unofficial fork — Windows 11 File Explorer look-alike.** This repository is an
+> unofficial project built on [rustyfiles](https://github.com/gelenmedya/rustyfiles)
+> (MIT). It is not affiliated with Microsoft or the rustyfiles author. Windows and
+> File Explorer are trademarks of Microsoft. The plan and constraints live in
+> [`docs/win11/`](docs/win11/).
+
 <img alt="rustyfiles: a file manager for Windows and macOS that never freezes. Written in Rust. Drawn as a rustyfiles window on a folder of 100,000 files, opened in 105 ms" src="docs/readme/cover.png" width="100%">
 
 <p align="center">
