@@ -1,0 +1,77 @@
+name: Win11 CI
+
+# Builds the Win11-clone fork on a Windows runner and publishes a portable zip.
+# The upstream tree is not rustfmt-formatted (AGENTS.md), so no fmt check is run.
+on:
+  push:
+    branches: [win11/main, "win11/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: win11-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: win11-test
+      - name: Unit tests
+        run: cargo test --workspace
+
+  build-x64:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: win11-x64
+      - name: Release build
+        run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          $name = "win11-explorer-clone-$version-$short-win-x64-portable"
+          New-Item -ItemType Directory -Force "dist/$name" | Out-Null
+          $files = @(
+            "target/release/rustyfiles.exe",
+            "target/release/directlook.exe",
+            "target/release/rustyfiles-shellguard.exe",
+            "target/release/rustyfiles-elevated.exe",
+            "target/release/rustyfiles-launcher.exe",
+            "target/release/rustyfiles_dialog.dll",
+            "LICENSE"
+          )
+          foreach ($f in $files) {
+            if (-not (Test-Path $f)) { throw "missing build output: $f" }
+            Copy-Item $f "dist/$name" -Force
+          }
+          @"
+          product: Win11 Explorer clone (unofficial; based on rustyfiles, MIT)
+          version: $version
+          commit: $env:GITHUB_SHA
+          built: $(Get-Date -Format o)
+          "@ | Out-File -Encoding utf8 "dist/$name/BUILD-INFO.txt"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
+          (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash | Out-File -Encoding ascii "dist/$name.zip.sha256"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: win11-explorer-clone-portable
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
