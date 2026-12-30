@@ -66,4 +66,11 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
     s.shell_volume_keys = false;
     s.shell_clip_panel = false;
     s.shell_desktop_cover = false;
+    s.browse_archives = false;
+    s.archive_remember_passwords = false;
+    s.search_index = false;
+    s.name_index = false;
+    s.quick_search = false;
+    s.ferry_enabled = false;
+    strict_menu(&mut s.menu);
 }
