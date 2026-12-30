@@ -17,6 +17,8 @@ What changed for speed, and how to measure it.
 - Search index, name index, quick search, Ferry, archive-as-folder, DirectLook process.
 - Command palette and extra toolbar buttons.
 - Extra detail columns (tags/git/sync) are off, so those cells are not formatted.
+- Folder-size calculations are off (calculate/on-hover/on-request/network/Everything/button):
+  Explorer has no size column for folders, and each one walked the tree.
 - Extra executables (`directlook.exe`, `rustyfiles-shellguard.exe`, `rustyfiles-launcher.exe`)
   are neither built nor shipped.
 
