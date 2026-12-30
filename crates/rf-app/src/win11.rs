@@ -133,6 +133,17 @@ pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
         s.show_checkboxes = adv("AutoCheckSelect") == Some(1);
         s.show_thumbnails = adv("IconsOnly") != Some(1);
         s.home_as_this_pc = adv("LaunchTo") == Some(1);
+        s.compact_items = adv("UseCompactMode") == Some(1);
+        s.restore_session = adv("PersistBrowsers") == Some(1);
+        if let Some(v) = adv("NavPaneShowAllFolders") {
+            s.sidebar_tree = v == 1;
+        }
+        if let Some(v) = adv("NavPaneExpandToCurrentFolder") {
+            s.sidebar_tree_follow = v == 1;
+        }
+        if let Some(v) = adv("ShowInfoTip") {
+            s.item_hover_details = v == 1;
+        }
         // Home shows Quick Access (pinned + recent) like Explorer's Home; tags are a clone extra.
         s.home_hidden.retain(|k| k != "tags" && k != "recent");
         s.home_hidden.push("tags".to_string());
