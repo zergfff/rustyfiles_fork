@@ -246,6 +246,9 @@ pub fn cat_of(sub: Sub) -> Cat {
 /// Windows' shell), and their pages were empty: they are left out of the list, the search and the links to them.
 /// An add-on's page is there only while the add-on is installed (design 1.10: the store's row says what it adds).
 pub fn on_this_system(sub: Sub) -> bool {
+    if crate::win11::settings_hidden(sub) {
+        return false;
+    }
     if crate::addons_page::id_of_page(sub).is_some() {
         return crate::addons_page::has_page(sub);
     }
@@ -565,7 +568,8 @@ mod tests {
         // every category has at least one sub-page that is ready (else it would be an empty entry in the list); on Linux the Dock
         // and desktop's category has none since its Windows page left for "rustyfiles ve Windows" (M14), and the list leaves it out
         for (cat, _, _) in CATS {
-            assert!(!subs(cat).is_empty() || matches!(cat, Cat::Tabs | Cat::ContextMenu) || (cfg!(target_os = "linux") && cat == Cat::Shell), "{cat:?} has nothing ready");
+            let clone_hides_it = crate::win11::WIN11 && matches!(cat, Cat::Shell | Cat::Addons);
+            assert!(!subs(cat).is_empty() || matches!(cat, Cat::Tabs | Cat::ContextMenu) || clone_hides_it || (cfg!(target_os = "linux") && cat == Cat::Shell), "{cat:?} has nothing ready");
         }
     }
 
@@ -573,7 +577,7 @@ mod tests {
     fn the_dock_and_desktop_pages_are_left_out_on_linux_only() {
         let shell: Vec<Sub> = subs(Cat::Shell).iter().map(|i| i.sub).collect();
         for sub in [Sub::DockGeneral, Sub::DockLook, Sub::DockLeft, Sub::DockMiddle, Sub::DockRight, Sub::DockAltTab, Sub::Desktop] {
-            assert_eq!(shell.contains(&sub), !cfg!(target_os = "linux"), "{sub:?}");
+            assert!(!shell.contains(&sub), "{sub:?}");
         }
         // (the Windows pages are a category of their own on every system: setting the default file manager works on Linux too)
         let windows: Vec<Sub> = subs(Cat::Windows).iter().map(|i| i.sub).collect();
@@ -770,6 +774,9 @@ mod tests {
         }
         // (and each is a page of the new layout, opened by its address)
         for sub in NEW_SUBS {
+            if crate::win11::settings_hidden(sub) {
+                continue;
+            }
             let page = New::ALL.iter().copied().find(|p| drawn_on(*p) == sub).unwrap_or_else(|| panic!("{sub:?} draws no page"));
             assert_eq!(place_from_arg(page.address()).place, Some(Place::sub(sub)), "{}", page.address());
         }
@@ -786,7 +793,9 @@ mod tests {
                 let cat = addr.split('/').next().unwrap();
                 let first = New::ALL.iter().copied().find(|p| p.address() == cat || p.address().starts_with(&format!("{cat}/"))).unwrap();
                 assert_eq!(page, first, "{old} named a category: {new} is to be its successor's first page");
-                assert_eq!(Place::sub(now), Place::cat(cat_of(now)), "{old} named a category: it opens that category's first page");
+                if !crate::win11::settings_hidden(now) {
+                    assert_eq!(Place::sub(now), Place::cat(cat_of(now)), "{old} named a category: it opens that category's first page");
+                }
             } else {
                 assert!(holds(now, page), "{old}: what {now:?} holds does not go to {new}");
             }

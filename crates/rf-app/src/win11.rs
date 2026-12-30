@@ -31,3 +31,18 @@ pub(crate) fn strict_menu(p: &mut MenuPrefs) {
     p.open_in_bridge = false;
     p.print = false;
 }
+
+/// Settings pages Windows 11's File Explorer does not have. The categories with no visible
+/// page left (Dock and desktop, Add-ons) drop out of the list by themselves.
+pub(crate) fn settings_hidden(sub: crate::settings_nav::Sub) -> bool {
+    use crate::settings_nav::Sub;
+    WIN11 && matches!(
+        sub,
+        Sub::DockGeneral | Sub::DockLook | Sub::DockLeft | Sub::DockMiddle | Sub::DockRight
+            | Sub::DockAltTab | Sub::Desktop
+            | Sub::Addons | Sub::AddonHyperDownload | Sub::AddonHyperTask | Sub::AddonInalterm
+            | Sub::AddonHypersnip | Sub::AddonHyperdrive | Sub::Ferry | Sub::Organizer
+            | Sub::TwinPane | Sub::Tags | Sub::Aliases
+            | Sub::HyperMouse | Sub::HyperSearch | Sub::GeneralSeasonal
+    )
+}

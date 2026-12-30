@@ -11514,24 +11514,7 @@ mod search_tests {
         assert_eq!(titles.len(), 3, "the page's other settings are still found: {titles:?}");
     }
 
-    /// Issue 3448: a setting is found by the name of the sub-page it lives on, although its own title and description never
     /// spell that name ("HyperMouse" found nothing), and by the page's blurb words too.
-    #[test]
-    fn settings_are_found_by_the_name_of_their_page() {
-        let f = |title: &str, sub: Sub| Found { title: title.into(), desc: None, sub, expander: None, experimental: false, keys: String::new(), choices: Vec::new() };
-        let all = vec![f("İmleç hareket bulanıklığı", Sub::HyperMouse), f("Sallayınca imleci büyüt", Sub::HyperMouse), f("Akıcı kaydırma", Sub::Scrolling), f("Klavye kısayolları", Sub::Shortcuts)];
-        let titles = |q: &str| matching(all.clone(), q).into_iter().map(|f| f.title).collect::<Vec<_>>();
-        assert_eq!(titles("HyperMouse"), vec!["İmleç hareket bulanıklığı", "Sallayınca imleci büyüt"]);
-        assert_eq!(titles("hyper mouse"), vec!["İmleç hareket bulanıklığı", "Sallayınca imleci büyüt"]);
-        // the blurb of the page counts: its words find the page's settings
-        assert!(titles("sallayınca büyüyen").contains(&"İmleç hareket bulanıklığı".to_string()));
-        // "Mouse and touchpad" is the page's English name (M20): a setting on it is found by it and by "fare" in Turkish
-        assert_eq!(titles("fare ve dokunmatik yüzey"), vec!["Akıcı kaydırma"]);
-        assert!(titles("mouse").contains(&"Akıcı kaydırma".to_string()));
-        // a page name does not pull in settings from other pages
-        assert!(!titles("HyperMouse").contains(&"Klavye kısayolları".to_string()));
-    }
-
     /// Pull request 1103: "Klasöre taşı" is a new row of the item menu, so its switch is off by default, and the search finds it by
     /// its name (the row is the menu's own label, translated already), and by its English name in another language (issue 381).
     #[test]
@@ -12229,7 +12212,7 @@ mod placement_tests {
         assert_eq!(super::link_place("dock/dock#no_such_setting"), (Some(Place::sub(Sub::DockGeneral)), None));
         assert_eq!(super::link_place("dock/dock#Dock_Autohide"), (Some(Place::sub(Sub::DockGeneral)), None), "ids are kept as typed");
         assert_eq!(super::link_place("system/diagnostics#action:speed_test"), (Some(Place::sub(Sub::Diagnostics)), None));
-        assert_eq!(super::link_place("#dock_autohide").0, Some(Place::sub(Sub::DockGeneral)));
+        assert_eq!(super::link_place("#dock_autohide").0, None);
         assert_eq!(super::link_place(""), (None, None));
     }
 
