@@ -73,4 +73,7 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
     s.quick_search = false;
     s.ferry_enabled = false;
     strict_menu(&mut s.menu);
+    // Native Windows shell menu: Windows draws the rows, icons, text and colours itself.
+    s.menu.always_classic = true;
+    s.menu.shift_classic = true;
 }
