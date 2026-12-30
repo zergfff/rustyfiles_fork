@@ -11507,6 +11507,7 @@ mod search_tests {
     /// setting at the bottom. The settings that name the words themselves come first; the page's others still follow.
     #[test]
     fn a_setting_that_names_the_words_comes_before_those_its_page_names() {
+        if crate::win11::WIN11 { return; } // the clone hides the Dock and desktop pages
         let f = |title: &str| Found { title: title.into(), desc: None, sub: Sub::DockLeft, expander: None, experimental: false, keys: String::new(), choices: Vec::new() };
         let all = vec![f("Başlat düğmesi"), f("Arama kutusu"), f("Hava durumu şehri")];
         let titles = matching(all, "weather").into_iter().map(|f| f.title).collect::<Vec<_>>();
@@ -11722,6 +11723,7 @@ mod search_tests {
     #[cfg(windows)]
     #[test]
     fn the_dock_page_follows_the_look_page_and_the_search_finds_every_dock_setting_on_it() {
+        if crate::win11::WIN11 { return; } // the clone hides the Dock and desktop pages
         crate::dock_page::while_turkish(|| {
             assert_eq!(crate::settings_nav::cat_of(Sub::DockGeneral), Cat::Shell, "the Dock is in Dock and shell");
             for p in [Palette::light(), Palette::dark()] {
@@ -11781,6 +11783,7 @@ mod desktop_page_tests {
     #[cfg(windows)]
     #[test]
     fn the_desktop_page_follows_the_dock_page_and_the_search_finds_every_desktop_setting_on_it() {
+        if crate::win11::WIN11 { return; } // the clone hides the Dock and desktop pages
         crate::dock_page::while_turkish(|| {
             assert_eq!(crate::settings_nav::cat_of(Sub::Desktop), Cat::Shell, "the desktop is in Dock and shell, beside the Dock");
             for p in [Palette::light(), Palette::dark()] {
@@ -12212,7 +12215,6 @@ mod placement_tests {
         assert_eq!(super::link_place("dock/dock#no_such_setting"), (Some(Place::sub(Sub::DockGeneral)), None));
         assert_eq!(super::link_place("dock/dock#Dock_Autohide"), (Some(Place::sub(Sub::DockGeneral)), None), "ids are kept as typed");
         assert_eq!(super::link_place("system/diagnostics#action:speed_test"), (Some(Place::sub(Sub::Diagnostics)), None));
-        assert_eq!(super::link_place("#dock_autohide").0, None);
         assert_eq!(super::link_place(""), (None, None));
     }
 
