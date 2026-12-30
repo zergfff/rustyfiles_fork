@@ -65,6 +65,9 @@ rf-win.workspace = true
 rf-elevate = { path = "../rf-elevate" }
 # installer and auto-update (GitHub Releases)
 velopack = { version = "=1.2.161", features = ["public-utils"] }
+# The allocator of the app process: mimalloc's small-block paths are markedly faster than
+# the Windows heap for the many short-lived allocations a folder/caches make (app image only).
+mimalloc = { version = "0.1", default-features = false }
 
 # rf-gpui's Windows layer: the program's own entry points into it (drag and drop effects, smooth wheel, frame light/dark)
 gpui_platform_windows = "=0.3.0"
