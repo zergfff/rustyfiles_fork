@@ -144,6 +144,7 @@ pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
         if let Some(v) = adv("ShowInfoTip") {
             s.item_hover_details = v == 1;
         }
+        s.hide_shortcut_arrows = adv("ShowTypeOverlay") == Some(0);
         // Home shows Quick Access (pinned + recent) like Explorer's Home; tags are a clone extra.
         s.home_hidden.retain(|k| k != "tags" && k != "recent");
         s.home_hidden.push("tags".to_string());

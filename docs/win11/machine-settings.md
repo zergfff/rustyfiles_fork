@@ -18,6 +18,7 @@ own defaults:
 | Show all folders in the navigation pane | `NavPaneShowAllFolders`=1 | `sidebar_tree` |
 | Expand the navigation pane to the open folder | `NavPaneExpandToCurrentFolder`=1 | `sidebar_tree_follow` |
 | Show pop-up descriptions | `ShowInfoTip`=1 | `item_hover_details` |
+| Shortcut arrows | `ShowTypeOverlay`=0 hides them | `hide_shortcut_arrows` |
 
 Fixed to Explorer's own behaviour, because these are not in the registry the same way:
 `windows_file_explorer_theme=true` (Explorer fonts/row heights), `sidebar_windows_icons=true`
