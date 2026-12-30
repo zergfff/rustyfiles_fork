@@ -2,9 +2,14 @@
 
 The clone now asks Windows for the context menu instead of drawing its own rows:
 
-- `win11::force_settings()` sets `menu.always_classic = true` (and `shift_classic`) on every
-  `Settings::load()`, so right-click on files, folders and the background goes through
-  `rf_win::ctxmenu::show_native_menu`.
+- `win11::force_settings()` reads the Windows choice on every `Settings::load()`: the
+  `HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32` key means the
+  classic menu is set; when it is absent Windows 11's new menu is the default.
+  - classic set → `menu.always_classic = true`, right-click goes through
+    `rf_win::ctxmenu::show_native_menu` (native Win32 menu).
+  - new menu default → `menu.always_classic = false`, the clone shows its Win11-shaped menu. It is
+    still fed by the shell: labels, accelerator keys, icons (`ShellIcon`), disabled states and the
+    shell's own verbs come from `IContextMenu`/`IExplorerCommand`; only the drawing is GPUI.
 - That path builds the menu with `IContextMenu`/`IContextMenu2`/`IContextMenu3`, sends
   `WM_INITMENUPOPUP`/`WM_DRAWITEM`/`WM_MEASUREITEM` to the shell, and shows it with
   `TrackPopupMenuEx`. Windows therefore supplies the labels, the accelerator keys, the icons
@@ -16,10 +21,12 @@ The clone now asks Windows for the context menu instead of drawing its own rows:
 
 Windows 11's default right-click surface is the XAML menu drawn by Explorer itself. Third-party
 hosts cannot embed that surface: the public shell API (`IContextMenu`) returns the classic Win32
-menu — what Explorer shows under **Show more options** / Shift+F10. The clone now shows exactly
-that native menu (native text/icons/colours), not a GPUI imitation. Getting the compact XAML menu
-would require being Explorer or shipping a shell extension inside it; that is outside the brief's
-"no shell replacement" rule.
+menu — what Explorer shows under **Show more options** / Shift+F10. So:
+  - with Windows set to the **classic** menu, the clone shows Windows' own menu, drawn by Windows.
+  - with Windows set to the **new** menu, the clone shows its Win11-shaped menu with the shell's
+    native labels/icons/verbs; Windows offers no API to host the XAML surface itself. Getting the
+    exact XAML menu requires being Explorer or shipping a shell extension inside it, outside the
+    brief's "no shell replacement" rule.
 
 ## Verification
 

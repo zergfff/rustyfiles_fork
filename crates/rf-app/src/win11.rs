@@ -32,6 +32,30 @@ pub(crate) fn strict_menu(p: &mut MenuPrefs) {
     p.print = false;
 }
 
+/// Whether Windows 11 is set to show its new (default) context menu. The classic menu is forced
+/// by an empty `InprocServer32` under this CLSID; when the key is absent the new menu is the default.
+pub(crate) fn new_context_menu_is_default() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
+        use windows::core::PCWSTR;
+        const KEY: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32";
+        let w = rf_win::wide::wide(KEY);
+        let mut key = HKEY::default();
+        let opened = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(w.as_ptr()), Some(0), KEY_READ, &mut key) };
+        if opened.is_ok() {
+            unsafe { let _ = RegCloseKey(key); }
+            false
+        } else {
+            true
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 /// Settings pages Windows 11's File Explorer does not have. The categories with no visible
 /// page left (Dock and desktop, Add-ons) drop out of the list by themselves.
 pub(crate) fn settings_hidden(sub: crate::settings_nav::Sub) -> bool {
@@ -73,7 +97,8 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
     s.quick_search = false;
     s.ferry_enabled = false;
     strict_menu(&mut s.menu);
-    // Native Windows shell menu: Windows draws the rows, icons, text and colours itself.
-    s.menu.always_classic = true;
+    // Follow the Windows setting: the native classic menu when Windows is set to it, the clone's
+    // Win11-shaped menu (native shell labels/icons under the hood) when the new menu is default.
+    s.menu.always_classic = !new_context_menu_is_default();
     s.menu.shift_classic = true;
 }
