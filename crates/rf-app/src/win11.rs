@@ -44,6 +44,8 @@ pub(crate) fn settings_hidden(sub: crate::settings_nav::Sub) -> bool {
             | Sub::AddonHypersnip | Sub::AddonHyperdrive | Sub::Ferry | Sub::Organizer
             | Sub::TwinPane | Sub::Tags | Sub::Aliases
             | Sub::HyperMouse | Sub::HyperSearch | Sub::GeneralSeasonal
+            | Sub::WindowsExplorer | Sub::WindowsStartup | Sub::WindowsDialogs
+            | Sub::LookWindow | Sub::LookContent
     )
 }
 

@@ -8,6 +8,8 @@ Branch `win11/p1-b`, on top of P1-a.
   - Dock pages (DockGeneral/Look/Left/Middle/Right/AltTab), Desktop
   - Add-ons store and AddonHyperDownload/HyperTask/Inalterm/Hypersnip/Hyperdrive, Ferry, Organizer
   - TwinPane, Tags, Aliases, HyperMouse, HyperSearch, GeneralSeasonal
+  - Windows takeover pages (WindowsExplorer/Startup/Dialogs): the whole Windows category drops out
+  - DirectLook's pages (LookWindow/LookContent); FilesPreview (the Win11 preview pane) stays
 - `settings_nav::on_this_system()` consults it, so the pages disappear from the settings list,
   settings search and page links; categories whose pages all disappear (Dock and desktop, Add-ons)
   drop out of the category list by themselves.

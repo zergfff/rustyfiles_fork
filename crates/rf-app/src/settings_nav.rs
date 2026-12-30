@@ -568,7 +568,7 @@ mod tests {
         // every category has at least one sub-page that is ready (else it would be an empty entry in the list); on Linux the Dock
         // and desktop's category has none since its Windows page left for "rustyfiles ve Windows" (M14), and the list leaves it out
         for (cat, _, _) in CATS {
-            let clone_hides_it = crate::win11::WIN11 && matches!(cat, Cat::Shell | Cat::Addons);
+            let clone_hides_it = crate::win11::WIN11 && matches!(cat, Cat::Shell | Cat::Addons | Cat::Windows);
             assert!(!subs(cat).is_empty() || matches!(cat, Cat::Tabs | Cat::ContextMenu) || clone_hides_it || (cfg!(target_os = "linux") && cat == Cat::Shell), "{cat:?} has nothing ready");
         }
     }
@@ -579,9 +579,9 @@ mod tests {
         for sub in [Sub::DockGeneral, Sub::DockLook, Sub::DockLeft, Sub::DockMiddle, Sub::DockRight, Sub::DockAltTab, Sub::Desktop] {
             assert!(!shell.contains(&sub), "{sub:?}");
         }
-        // (the Windows pages are a category of their own on every system: setting the default file manager works on Linux too)
+        // The clone never offers shell takeover, so the whole Windows category is hidden.
         let windows: Vec<Sub> = subs(Cat::Windows).iter().map(|i| i.sub).collect();
-        assert_eq!(windows, [Sub::WindowsExplorer, Sub::WindowsStartup, Sub::WindowsDialogs]);
+        assert!(windows.is_empty(), "{windows:?}");
     }
 
     /// Previews (design 1.7, M19): the preview pane from Files and DirectLook's pages, its two last ones as one; DirectLook's own
@@ -589,7 +589,7 @@ mod tests {
     #[test]
     fn previews_hold_the_pane_and_directlooks_pages() {
         let previews: Vec<Sub> = subs(Cat::Look).iter().map(|i| i.sub).collect();
-        assert_eq!(previews, [Sub::FilesPreview, Sub::LookWindow, Sub::LookContent]);
+        assert_eq!(previews, [Sub::FilesPreview]);
         assert!(!subs(Cat::Files).iter().any(|i| i.sub == Sub::FilesPreview));
         for (arg, sub) in [("preview", Sub::FilesPreview), ("files/preview", Sub::FilesPreview), ("directlook", Sub::LookWindow), ("directlook/files", Sub::LookContent), ("preview/content", Sub::LookContent)] {
             assert_eq!(place_from_arg(arg).place, Some(Place::sub(sub)), "--settings={arg}");
@@ -811,12 +811,21 @@ mod tests {
         for page in New::ALL {
             let sub = drawn_on(page);
             assert!(holds(sub, page), "{page:?} is drawn on {sub:?}, whose rows do not go to it");
+            if crate::win11::settings_hidden(sub) {
+                continue;
+            }
             assert_eq!(place_from_arg(page.address()).place, Some(Place::sub(sub)), "{}", page.address());
             let caps = page.address().to_uppercase();
             assert_eq!(place_from_arg(&caps).place, Some(Place::sub(sub)), "{caps}");
         }
         for (name, first) in [("overview", New::Overview), ("home", New::Overview), ("windows", New::WindowsExplorer), ("preview", New::PreviewPane), ("system", New::Language)] {
-            assert_eq!(place_from_arg(name).place, Some(Place::sub(drawn_on(first))), "--settings={name}");
+            let target = drawn_on(first);
+            if crate::win11::settings_hidden(target) {
+                let place = place_from_arg(name).place;
+                assert!(place.is_none() || place.is_some_and(|p| p.sub.is_none() && p.cat == cat_of(target)), "--settings={name} is hidden in the clone: {place:?}");
+            } else {
+                assert_eq!(place_from_arg(name).place, Some(Place::sub(target)), "--settings={name}");
+            }
         }
         // two old sub names that are new names elsewhere keep their old targets as pairs (design 4.13)
         assert_eq!(place_from_arg("search/files").place, Some(Place::sub(Sub::FileSearch)));
