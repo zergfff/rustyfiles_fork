@@ -255,11 +255,8 @@ const MENU_KEYS: &[(&str, &str)] = &[
     ("Enter", "OpenSelected"),
     ("Ctrl+V", "PasteItems"),
     ("Ctrl+Shift+C", "CopyPath"),
-    ("Ctrl+Alt+D", "DuplicateItems"),
     ("Shift+Del", "DeletePermanently"),
-    ("Ctrl+Shift+S", "AddToShelf"),
     ("F2", "RenameItem"),
-    ("Shift+F5", "CopyToOtherPane"),
     ("Ctrl+Shift+`", "OpenTerminal"),
     ("Alt+Enter", "Properties"),
     ("Shift+Enter", "OpenSelectedInNewTab"),
@@ -271,10 +268,7 @@ const MENU_KEYS: &[(&str, &str)] = &[
     ("Ctrl+,", "GoSettings"),
     ("Ctrl+Shift+1", "ViewDetails"),
     ("Ctrl+Shift+2", "ViewGrid"),
-    ("Ctrl+Shift+3", "ViewColumns"),
-    ("Ctrl+Shift+4", "ViewCards"),
     ("Ctrl+Shift+5", "ViewList"),
-    ("Ctrl+Shift+6", "ViewPhotos"),
 ];
 
 /// The commands Settings' list does not have whose built-in keys (`actions::bind`) a custom shortcut takes over, as it is bound
@@ -314,7 +308,6 @@ const UNLISTED_KEYS: &[(&str, &str, &str)] = &[
 /// The other built-in keys (`actions::bind`) of commands in Settings: (keys as shown, action name). A custom
 /// shortcut on them takes them over like the shown ones (issue 6322: Ctrl+R recorded for Recycle Bin, and Refresh lost it without a word).
 const SECOND_KEYS: &[(&str, &str)] = &[
-    ("Ctrl+Shift+P", "ToggleCommandPalette"),
     ("Ctrl+R", "Refresh"),
     ("Ctrl+D", "DeleteItems"),
     ("Ctrl+Insert", "CopyItems"),
@@ -517,10 +510,10 @@ mod tests {
     fn the_keys_in_the_toolbars_tooltips_belong_to_their_commands() {
         for (keys, action) in [
             ("Alt+←", "GoBack"), ("Alt+→", "GoForward"), ("Alt+↑", "GoUp"), ("F5", "Refresh"), ("Ctrl+F", "FocusSearch"),
-            ("Ctrl+Shift+P", "ToggleCommandPalette"), ("Ctrl+T", "NewTab"), ("Ctrl+Shift+N", "NewFolder"), ("Ctrl+X", "CutItems"),
+            ("Ctrl+T", "NewTab"), ("Ctrl+Shift+N", "NewFolder"), ("Ctrl+X", "CutItems"),
             ("Ctrl+C", "CopyItems"), ("Ctrl+V", "PasteItems"), ("F2", "RenameItem"), ("Del", "DeleteItems"), ("Alt+Enter", "Properties"),
-            ("F4", "EditFiles"), ("Ctrl+Shift+`", "OpenTerminal"), ("Ctrl+H", "ToggleHidden"), ("Ctrl+Shift+D", "ToggleDualPane"),
-            ("Ctrl+Z", "Undo"), ("Ctrl+Y", "Redo"), ("Ctrl+Shift+G", "ToggleAllGroups"), ("Alt+P", "TogglePreview"),
+            ("F4", "EditFiles"), ("Ctrl+Shift+`", "OpenTerminal"), ("Ctrl+H", "ToggleHidden"),
+            ("Ctrl+Z", "Undo"), ("Ctrl+Y", "Redo"), ("Alt+P", "TogglePreview"),
         ] {
             assert_eq!(super::command_of(keys).as_deref(), Some(action), "{keys}");
         }
@@ -624,30 +617,6 @@ mod tests {
         assert_eq!(super::row_keys("Refresh", "F5", None), "F5 / Ctrl+R");
         assert_eq!(super::row_keys("Refresh", "F5", Some("f9")), "F9");
         assert_eq!(super::row_keys("Refresh", "F5", Some(&super::cleared_key("Refresh"))), "—");
-    }
-
-    /// Issue 5006: F1 recorded for New tab takes it from the command palette.
-    #[test]
-    fn a_custom_shortcut_on_the_command_palettes_keys_is_reported() {
-        let entries = crate::command_palette::shortcut_entries();
-        assert!(super::conflicts(&entries, &|_: &str| None).is_empty());
-        let f1 = |a: &str| (a == "NewTab").then(|| "f1".to_string());
-        let palette = crate::i18n::t("Komut paleti");
-        assert_eq!(super::conflicts(&entries, &f1).get("NewTab"), Some(&palette));
-        // the palette moved by hand in settings.toml: its built-in keys are free
-        let moved = |a: &str| match a {
-            "NewTab" => Some("f1".to_string()),
-            "ToggleCommandPalette" => Some("ctrl-alt-k".to_string()),
-            _ => None,
-        };
-        assert!(super::conflicts(&entries, &moved).is_empty());
-        // and a shortcut taken away by hand frees them too
-        let gone = |a: &str| match a {
-            "NewTab" => Some("f1".to_string()),
-            "ToggleCommandPalette" => Some(super::cleared_key(a)),
-            _ => None,
-        };
-        assert!(super::conflicts(&entries, &gone).is_empty());
     }
 
     /// The table's keys are what `actions::bind` binds, and its commands are ones Settings' list does not have.

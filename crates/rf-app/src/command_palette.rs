@@ -125,6 +125,7 @@ fn commands() -> Vec<Cmd> {
 // Settings also lists actions that do not belong in the palette itself, such as opening it (issue 6322).
 fn shortcut_commands() -> impl Iterator<Item = Cmd> {
     commands().into_iter().chain([
+        cmd!("Araç çubuğunu göster (Ctrl+Shift+B)", "Ctrl+Shift+B", L::PanelTop, ToggleToolbar),
         cmd!("Yinele", "Ctrl+Y", L::Redo2, Redo),
     ])
 }
