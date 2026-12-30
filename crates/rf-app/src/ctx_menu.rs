@@ -672,7 +672,8 @@ impl FolderView {
         let has_files = !self.selected_is_single_dir() || items.len() > 1;
         let target_dir = if single_dir { items[0].clone() } else { dir.to_path_buf() };
         let prefs = cx.global::<crate::settings::Settings>();
-        let (mp, show_flatten, explorer_theme) = (prefs.menu.clone(), prefs.show_flatten, prefs.windows_file_explorer_theme);
+        let (mut mp, show_flatten, explorer_theme) = (prefs.menu.clone(), prefs.show_flatten, prefs.windows_file_explorer_theme);
+        crate::win11::strict_menu(&mut mp);
         let mut v: Vec<Item> = Vec::new();
 
         // (Settings › "Plain icon beside Open" keeps the line icon in the Explorer look too, issue 6427; in the text's colour as the
@@ -760,7 +761,7 @@ impl FolderView {
                     cx.emit(FolderEvent::OpenInNewWindow(Location::Path(b.clone())))
                 })));
             }
-            if self.dual {
+            if self.dual && crate::win11::EXTRAS {
                 let c = target_dir.clone();
                 v.push(Item::action(t!("Diğer panelde aç"), icon(L::Columns2), act(me, move |_, _, cx| {
                     cx.emit(FolderEvent::OpenInOtherPane(Location::Path(c.clone())))
@@ -827,7 +828,7 @@ impl FolderView {
         // The commands seldom needed come with Shift held (Shift+right-click, Shift+F10), as Explorer's extended commands do, or always
         // with Settings › General › "Always show every command" (the full menus are long).
         let full = shift_down() || cx.global::<crate::settings::Settings>().menu_show_all;
-        if full && !in_archive {
+        if crate::win11::EXTRAS && full && !in_archive {
             v.push(Item::action(t!("Çoğalt"), icon(L::CopyPlus), act(me, |v, _, cx| v.duplicate_selected(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+Alt+D", cx)));
             // which programs hold these open (the reason a delete or a move says another program uses a file)
             let held = items.to_vec();
@@ -842,7 +843,7 @@ impl FolderView {
         // in the normal menu too when several items in a plain folder are selected (issue 3041: the website names this command
         // but only the full menu showed it and Show more options holds the shell rows only)
         let plain_folder = matches!(self.location(), Location::Path(_)) && !rf_win::ftp::is_ftp(dir) && rf_win::network::server_root(dir).is_none();
-        if !self.is_search() && !in_archive && (full || (items.len() > 1 && plain_folder)) {
+        if crate::win11::EXTRAS && !self.is_search() && !in_archive && (full || (items.len() > 1 && plain_folder)) {
             let sel = items.to_vec();
             v.push(Item::action(t!("Seçimle klasör oluştur"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));
         }
@@ -891,7 +892,7 @@ impl FolderView {
             v.push(Item::action(label, icon(L::AtSign), move |w, cx| crate::aliases::edit_dialog(d.clone(), w, cx)));
         }
         // leave a folder (a build output, a huge cache) out of the search index
-        if full && single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
+        if crate::win11::EXTRAS && full && single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
             let key = target_dir.to_string_lossy().trim_end_matches('\\').to_string();
             let out = cx.global::<crate::settings::Settings>().index_excluded.iter().any(|e| e.eq_ignore_ascii_case(&key));
             v.push(
@@ -908,7 +909,7 @@ impl FolderView {
                 .checked(out),
             );
         }
-        if single_dir && show_flatten && !in_archive {
+        if crate::win11::EXTRAS && single_dir && show_flatten && !in_archive {
             let d = target_dir.clone();
             v.push(Item::action(t!("Klasörü düzleştir"), icon(L::FolderTree), act(me, move |v, w, cx| v.flatten_folder(d.clone(), w, cx))));
         }
@@ -1045,7 +1046,8 @@ impl FolderView {
             v.push(Item::sub(t!("Resimleri dönüştür"), icon(L::Replace), rows));
         }
         // a .torrent file, with HyperDownload installed: downloaded next to it
-        if items.len() == 1
+        if crate::win11::EXTRAS
+            && items.len() == 1
             && items[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
             && items[0].is_file()
             && crate::addons::installed(crate::hyperdownload::ID).is_some()
@@ -1095,10 +1097,10 @@ impl FolderView {
             let shelf_items = items.to_vec();
             v.push(Item::action(t!("Rafa ekle"), icon(L::Inbox), act(me, move |_, _, cx| cx.emit(FolderEvent::AddToShelf(shelf_items.clone())))).hint(crate::keymap_editor::menu_keys("Ctrl+Shift+S", cx)));
         }
-        if !in_archive && crate::ferry::running(cx) {
+        if crate::win11::EXTRAS && !in_archive && crate::ferry::running(cx) {
             v.push(Item::sub(t!("Ferry ile gönder"), icon(L::Send), crate::ferry::menu_items(items, cx)));
         }
-        if !self.is_search() && !in_archive && crate::bulk_rename::can_bulk_rename(items) {
+        if crate::win11::EXTRAS && !self.is_search() && !in_archive && crate::bulk_rename::can_bulk_rename(items) {
             let b = items.to_vec();
             v.push(Item::action(t!("Toplu yeniden adlandır…"), icon(L::PencilLine), act(me, move |_, _, cx| cx.emit(FolderEvent::BulkRename(b.clone())))).hint("F2"));
         }
@@ -1203,7 +1205,8 @@ impl FolderView {
         let mode = self.view_mode;
         let sort = self.sort;
         let group = self.group;
-        let mp = cx.global::<crate::settings::Settings>().menu.clone();
+        let mut mp = cx.global::<crate::settings::Settings>().menu.clone();
+        crate::win11::strict_menu(&mut mp);
         let mut v: Vec<Item> = Vec::new();
         if mp.layout {
             v.push(Item::sub(t!("Sayfa düzeni"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style, cx)));
@@ -1234,7 +1237,7 @@ impl FolderView {
         if mp.refresh {
             v.push(Item::action(t!("Yenile"), icon(L::RotateCw), act(me, |v, _, cx| v.refresh(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+R", cx)));
         }
-        if cx.global::<crate::settings::Settings>().menu.select {
+        if crate::win11::EXTRAS && cx.global::<crate::settings::Settings>().menu.select {
             v.push(Item::sub(t!("Seç"), icon(L::SquareCheck), select_items(me, !self.selected.is_empty(), self.is_compared(), cx)));
         }
         v.push(Item::Separator);
@@ -1257,11 +1260,11 @@ impl FolderView {
             v.push(Item::action(t!("Kısayol yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste_shortcuts(w, cx))).enabled(rf_win::clipboard::has_files()));
         }
         // HyperDownload installed: a link downloaded into this folder (it was only in the command palette)
-        if !in_archive && !shares && !rf_win::ftp::is_remote(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
+        if crate::win11::EXTRAS && !in_archive && !shares && !rf_win::ftp::is_remote(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
             v.push(Item::action(t!("Bağlantıdan indir…"), icon(L::Download), act(me, |v, w, cx| v.download_from_link(w, cx))));
         }
         // the other pane to this folder (issue 2881); a folder's own menu has "Open in other pane" for the folder clicked
-        if self.dual {
+        if self.dual && crate::win11::EXTRAS {
             let here = self.location().clone();
             v.push(Item::action(t!("Klasörü diğer panelde göster"), icon(L::Columns2), act(me, move |_, _, cx| cx.emit(FolderEvent::OpenInOtherPane(here.clone())))));
         }
@@ -1313,7 +1316,7 @@ impl FolderView {
             }
         }
         // the folder organizer: only where the folder has rules
-        if !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
+        if crate::win11::EXTRAS && !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
             let d = dir.to_path_buf();
             v.push(Item::action(t!("Klasörü düzenle"), icon(L::WandSparkles), move |w, cx| crate::organizer::organize_folder(d.clone(), w, cx)));
         }
@@ -1447,11 +1450,7 @@ fn layout_items(me: &Me, mode: ViewMode, style: crate::folder_view::GridStyle, c
     vec![
         layout(t!("Ayrıntılar"), L::List, ViewMode::Details, GridStyle::Tiles, "Ctrl+Shift+1"),
         layout(t!("Liste"), L::TextAlignJustify, ViewMode::Grid, GridStyle::List, "Ctrl+Shift+5"),
-        layout(t!("Kartlar"), L::LayoutList, ViewMode::Grid, GridStyle::Cards, "Ctrl+Shift+4"),
         layout(t!("Izgara"), L::LayoutGrid, ViewMode::Grid, GridStyle::Tiles, "Ctrl+Shift+2"),
-        // (Photos after the grid and Columns last, the order Ctrl+wheel goes through them, issue 1710)
-        layout(t!("Fotoğraflar"), L::Images, ViewMode::Grid, GridStyle::Photos, "Ctrl+Shift+6"),
-        layout(t!("Sütunlar"), L::Columns3, ViewMode::Columns, GridStyle::Tiles, "Ctrl+Shift+3"),
     ]
 }
 
@@ -3711,7 +3710,7 @@ impl FolderView {
         if mp.open_in_new_window {
             rows.push(Item::action(t!("Yeni pencerede aç"), icon(L::AppWindow), open(FolderEvent::OpenInNewWindow)));
         }
-        if self.dual {
+        if self.dual && crate::win11::EXTRAS {
             rows.push(Item::action(t!("Diğer panelde aç"), icon(L::Columns2), open(FolderEvent::OpenInOtherPane)));
         }
         rows

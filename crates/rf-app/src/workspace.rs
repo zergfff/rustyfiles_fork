@@ -9231,7 +9231,7 @@ impl Workspace {
             let pinned = network_pin::pin_of(&self.current_pins(cx), &path).is_some();
             extra.push(row(PIN, if pinned { t!("Kenar çubuğundan kaldır") } else { t!("Kenar çubuğuna sabitle") }));
             // Keep Windows' drive verbs alongside ours (PR 7565). Check for a network mapping on the shell thread.
-            let enabled = cx.global::<crate::settings::Settings>().menu.disk_usage;
+            let enabled = crate::win11::EXTRAS && cx.global::<crate::settings::Settings>().menu.disk_usage;
             let usage = sidebar_drive_usage(&path, &self.places.read(cx).drives, enabled)
                 .then(|| row(DISK_USAGE, t!("Disk kullanımını göster")));
             let (chosen, action) = futures::channel::oneshot::channel();
@@ -9348,7 +9348,7 @@ impl Workspace {
         if !root {
             items.extend(crate::sidebar_groups::menu_items(&path, cx));
         }
-        if !root && cx.global::<crate::settings::Settings>().menu.tags && !cx.global::<crate::tags::Tags>().0.defs.is_empty() {
+        if crate::win11::EXTRAS && !root && cx.global::<crate::settings::Settings>().menu.tags && !cx.global::<crate::tags::Tags>().0.defs.is_empty() {
             items.push(Item::sub(t!("Etiketler"), MenuIcon::Lucide(L::Tag), crate::tags::menu_items(std::slice::from_ref(&path), cx)));
             // one-click clear for a tagged sidebar folder, matching the folder list's right-click menu (issue 4904)
             if cx.global::<crate::tags::Tags>().0.any_tagged(std::slice::from_ref(&path)) {
@@ -10177,7 +10177,7 @@ impl Workspace {
             .when(!chrome.compact, |d| d.child(div().w(px(1.)).h(px(18.)).mx_1().bg(p.divider)))
             // (issue 736: while searching, the globe widens the scope to every indexed drive —
             // the scope a search on Home already has; the chip of a live everywhere-search is the same thing)
-            .when(searching, |d| {
+            .when(crate::win11::EXTRAS && searching, |d| {
                 d.child(mode_btn("omni-scope", L::Network, self.search_everywhere, t!("Her yerde ara"), "", cx, |this, _, cx| {
                     this.search_everywhere = !this.search_everywhere;
                     if this.picker().is_some() {
@@ -10187,7 +10187,7 @@ impl Workspace {
                     cx.notify();
                 }))
             })
-            .when(!chrome.compact, |d| {
+            .when(crate::win11::EXTRAS && !chrome.compact, |d| {
                 d.child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), t!("Komut paleti  (Ctrl+Shift+P)"), "Ctrl+Shift+P", cx, |this, window, cx| {
                     this.toggle_command_palette(window, cx)
                 }))
@@ -10510,7 +10510,7 @@ impl Workspace {
             (st.toolbar_hidden.clone(), st.toolbar_extra.clone(), st.toolbar_commands.clone())
         };
         let on = |k: &str| !hidden.iter().any(|h| h == k);
-        let extra = |k: &str| extras.iter().any(|h| h == k);
+        let extra = |k: &str| !crate::win11::WIN11 && extras.iter().any(|h| h == k);
         let mut inline_commands = Vec::new();
         let mut menu_commands = Vec::new();
         for (i, command) in commands.into_iter().enumerate() {

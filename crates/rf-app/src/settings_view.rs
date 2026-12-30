@@ -11704,10 +11704,10 @@ mod search_tests {
             let none = |_: &str| None;
             assert_eq!(filtered(&mut f, "", &none).len(), crate::command_palette::shortcut_entries().len());
             assert!(filtered(&mut f, "no such command", &none).is_empty());
-            assert_eq!(filtered(&mut f, "f5", &none), ["Refresh", "CopyToOtherPane"]);
+            assert_eq!(filtered(&mut f, "f5", &none), ["Refresh"]);
             assert_eq!(filtered(&mut f, "ctrl+r", &none), ["Refresh"]);
-            assert_eq!(filtered(&mut f, "ctrl+shift+p", &none), ["ToggleCommandPalette"]);
-            assert_eq!(filtered(&mut f, "directlook", &none), ["OpenInDirectLook"]);
+            assert!(filtered(&mut f, "ctrl+shift+p", &none).is_empty());
+            assert!(filtered(&mut f, "directlook", &none).is_empty());
             // Refresh moved to F9, and Properties without any shortcut: neither is found by the keys it had
             let own = |a: &str| match a {
                 "Refresh" => Some("f9".to_string()),
@@ -11716,7 +11716,7 @@ mod search_tests {
             };
             let mut f = super::ShortcutFilter::default();
             assert_eq!(filtered(&mut f, "f9", &own), ["Refresh"]);
-            assert_eq!(filtered(&mut f, "f5", &own), ["CopyToOtherPane"]);
+            assert!(filtered(&mut f, "f5", &own).is_empty());
             assert!(filtered(&mut f, "ctrl+r", &own).is_empty());
             assert!(!filtered(&mut f, "alt+enter", &own).contains(&"Properties".to_string()));
         });
@@ -11727,11 +11727,11 @@ mod search_tests {
     fn a_command_stays_in_the_filtered_list_when_its_keys_change() {
         crate::dock_page::while_turkish(|| {
             let mut f = super::ShortcutFilter::default();
-            assert_eq!(filtered(&mut f, "f5", &|_: &str| None), ["Refresh", "CopyToOtherPane"]);
+            assert_eq!(filtered(&mut f, "f5", &|_: &str| None), ["Refresh"]);
             let recorded = |a: &str| (a == "Refresh").then(|| "f9".to_string());
-            assert_eq!(filtered(&mut f, "f5", &recorded), ["Refresh", "CopyToOtherPane"]);
+            assert_eq!(filtered(&mut f, "f5", &recorded), ["Refresh"]);
             filtered(&mut f, "f", &recorded);
-            assert_eq!(filtered(&mut f, "f5", &recorded), ["CopyToOtherPane"]);
+            assert!(filtered(&mut f, "f5", &recorded).is_empty());
         });
     }
 
