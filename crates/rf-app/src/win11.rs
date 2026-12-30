@@ -101,4 +101,37 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
     // Win11-shaped menu (native shell labels/icons under the hood) when the new menu is default.
     s.menu.always_classic = !new_context_menu_is_default();
     s.menu.shift_classic = true;
+    apply_machine_settings(s);
+}
+
+/// Follow the Windows 11 machine's own File Explorer settings, so the clone opens the way the
+/// Explorer of this machine is set up (Folder Options, LaunchTo, thumbnails, check boxes, title).
+/// Values the machine does not write keep Windows' own default.
+pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
+    if !WIN11 { return; }
+    s.windows_file_explorer_theme = true;
+    s.sidebar_windows_icons = true;
+    s.hide_app_name_in_title = true;
+    s.show_statusbar = true;
+    #[cfg(windows)]
+    {
+        let adv = |name: &str| {
+            windows_registry::CURRENT_USER
+                .open(rf_core::desktop::virtuals::KEY_ADVANCED)
+                .ok()?
+                .get_u32(name)
+                .ok()
+        };
+        // Folder Options → View (HKCU\...\Explorer\Advanced), with Explorer's own defaults when absent.
+        if let Some(v) = adv("Hidden") {
+            s.show_hidden = v == 1;
+        } else {
+            s.show_hidden = false;
+        }
+        s.show_system_files = adv("ShowSuperHidden") == Some(1);
+        s.show_extensions = adv("HideFileExt") == Some(0);
+        s.show_checkboxes = adv("AutoCheckSelect") == Some(1);
+        s.show_thumbnails = adv("IconsOnly") != Some(1);
+        s.home_as_this_pc = adv("LaunchTo") == Some(1);
+    }
 }
