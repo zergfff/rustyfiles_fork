@@ -133,5 +133,13 @@ pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
         s.show_checkboxes = adv("AutoCheckSelect") == Some(1);
         s.show_thumbnails = adv("IconsOnly") != Some(1);
         s.home_as_this_pc = adv("LaunchTo") == Some(1);
+        // Home shows Quick Access (pinned + recent) like Explorer's Home; tags are a clone extra.
+        s.home_hidden.retain(|k| k != "tags" && k != "recent");
+        s.home_hidden.push("tags".to_string());
+        if adv("ShowRecent") == Some(0) {
+            s.home_hidden.push("recent".to_string());
+        }
     }
+    s.sidebar_hidden.retain(|k| k != "tags");
+    s.sidebar_hidden.push("tags".to_string());
 }

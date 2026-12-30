@@ -12,6 +12,7 @@ own defaults:
 | Use check boxes to select items | `AutoCheckSelect`=1 | `show_checkboxes` |
 | Show thumbnails instead of icons | `IconsOnly`=1 turns them off | `show_thumbnails` |
 | Open File Explorer to | `LaunchTo`=1 This PC, 2/absent Home | `home_as_this_pc` |
+| Show recently used files in Home | `ShowRecent`=0 hides them | `home_hidden` (`recent`) |
 
 Fixed to Explorer's own behaviour, because these are not in the registry the same way:
 `windows_file_explorer_theme=true` (Explorer fonts/row heights), `sidebar_windows_icons=true`
@@ -21,7 +22,8 @@ Windows' own accent palette (`rf_win::accent`), delete confirmation is `Permanen
 behaviour), default view is `Adaptive` (Explorer's per-folder types), default sort is Name/A-Z.
 
 Missing values keep Windows' own defaults rather than upstream's: hidden files off, system files
-off, extensions hidden, check boxes off, thumbnails on, Home as the start page.
+off, extensions hidden, check boxes off, thumbnails on, Home as the start page. The clone's own
+extra Home/sidebar Tags section is always hidden.
 
 The context-menu choice is read from the machine too (classic CLSID key), see
 `native-context-menu.md`.
