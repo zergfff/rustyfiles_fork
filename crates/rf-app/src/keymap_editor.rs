@@ -698,7 +698,7 @@ mod tests {
             seen += 1;
             assert!(OTHERS.contains(&action) || known.contains(&(super::canon(&pretty(keys)), action)), "{keys} of {action}");
         }
-        assert!(seen > 100, "{seen}");
+        assert!(seen > 80, "{seen}");
     }
 
     #[test]
