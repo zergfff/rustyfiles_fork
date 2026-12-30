@@ -14,6 +14,10 @@ Branch `win11/p1-b`, on top of P1-a.
 - Tests updated: the category-empty invariant allows the two clone-hidden categories; old
   argument/link assertions keep resolving the hidden pages (direct links still open them, but the
   list no longer offers them); a page-name search test that used HyperMouse was removed.
+- `win11::force_settings()` runs on every `Settings::load()` and pins `dock_enabled=false`,
+  `catch_explorer_windows=false`, tray hidden and all shell takeover switches (Win key, own switcher,
+  tray host, hide taskbar, volume keys, clip panel, desktop cover) off, so an old settings file
+  cannot turn the clone into a shell replacement.
 - `directlook.exe` and `rustyfiles-shellguard.exe`/`rustyfiles-launcher.exe` are no longer built or
   shipped: no DirectLook process, no taskbar guard for a Dock the clone does not offer. The portable
   zip is now `rustyfiles.exe`, `rustyfiles-elevated.exe`, `rustyfiles_dialog.dll`, `LICENSE`.

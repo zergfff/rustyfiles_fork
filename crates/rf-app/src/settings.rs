@@ -18,7 +18,8 @@ pub(crate) trait SettingsExt {
 
 impl SettingsExt for Settings {
     fn load() -> Self {
-        let s = Settings::load_raw();
+        let mut s = Settings::load_raw();
+        crate::win11::force_settings(&mut s);
         s.apply_side_effects();
         s
     }

@@ -2739,6 +2739,10 @@ mod tests {
         for (_, sub) in super::PAGES {
             assert!(!on_this_system(sub));
         }
-        assert!(on_this_system(crate::settings_nav::Sub::Addons));
+        if crate::win11::WIN11 {
+            assert!(!on_this_system(crate::settings_nav::Sub::Addons), "the clone hides the Add-ons store");
+        } else {
+            assert!(on_this_system(crate::settings_nav::Sub::Addons));
+        }
     }
 }

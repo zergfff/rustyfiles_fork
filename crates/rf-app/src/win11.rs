@@ -46,3 +46,22 @@ pub(crate) fn settings_hidden(sub: crate::settings_nav::Sub) -> bool {
             | Sub::HyperMouse | Sub::HyperSearch | Sub::GeneralSeasonal
     )
 }
+
+/// Runtime guard: the clone never offers shell takeover, whatever an old settings file says.
+pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
+    if !WIN11 {
+        return;
+    }
+    s.hide_tray_icon = true;
+    s.catch_explorer_windows = false;
+    s.dock_enabled = false;
+    s.desktop_only = false;
+    s.shell_win_key = false;
+    s.shell_own_switcher = false;
+    s.shell_tray_host = false;
+    s.shell_hide_taskbar = false;
+    s.shell_taskbar_fully_hidden = false;
+    s.shell_volume_keys = false;
+    s.shell_clip_panel = false;
+    s.shell_desktop_cover = false;
+}
