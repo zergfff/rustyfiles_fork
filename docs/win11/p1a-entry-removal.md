@@ -18,6 +18,7 @@ extra features gone from menus and shortcuts, without touching the engine or the
   delete, "folder with selection", flatten folder, open in other pane, HyperDownload link row, Ferry
   send, bulk rename, search-index exclusion, organizer rules.
 - **View menu**: cards, photos and columns rows removed (`layout_items`); their shortcuts gone.
+- **Command palette / shortcut list**: 39 command entries removed from `command_palette.rs` (dual pane family, compare, drive pickers, DirectLook, command palette itself, shelf/bookmarks, cards/photos/columns, organize, theme, quick jump, tab search, folder history, aliases, single-click/compact/always-on-top, rotate).
 - **Command bar**: all "extra" toolbar buttons (dual, shelf, organize, select*) suppressed; the command
   palette button and the everywhere-search globe in the address bar hidden.
 - **Workspace menu**: tags submenu and sidebar disk-usage row suppressed.
