@@ -97,6 +97,10 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
     s.quick_search = false;
     s.ferry_enabled = false;
     strict_menu(&mut s.menu);
+    // Detail columns Explorer has no equivalent for.
+    s.columns.tags = false;
+    s.columns.git = false;
+    s.columns.sync = false;
     // Follow the Windows setting: the native classic menu when Windows is set to it, the clone's
     // Win11-shaped menu (native shell labels/icons under the hood) when the new menu is default.
     s.menu.always_classic = !new_context_menu_is_default();
