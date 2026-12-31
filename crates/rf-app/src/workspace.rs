@@ -10967,7 +10967,7 @@ impl Workspace {
                 let mut els: Vec<AnyElement> = Vec::new();
                 for key in order {
                     let el: Option<AnyElement> = match key.as_str() {
-                        "filter" => on("filter").then(|| {
+                        "filter" => (!crate::win11::WIN11 && on("filter")).then(|| {
                             toggle("cb-filter", L::ListFilter, t!("Filtrele"), "", filter_on, can_filter, crate::toolbar_layout::Look::Icon, cx, Self::toggle_filter_bar)
                                 .flex_shrink_0()
                                 .into_any_element()
@@ -10977,7 +10977,7 @@ impl Workspace {
                             drop("cb-view", L::LayoutGrid, None, "Görünüm", true, look("view"), cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open }).into_any_element()
                         }),
                         // (the line before it stays with it, wherever it stands)
-                        "preview" => on("preview").then(|| {
+                        "preview" => (!crate::win11::WIN11 && on("preview")).then(|| {
                             let button = toggle("cb-preview", L::PanelRight, t!("Önizleme bölmesi  (Alt+P)"), "Alt+P", preview_open, true,
                                 crate::toolbar_layout::Look::Icon, cx, |this, _, cx| this.toggle_preview(cx));
                             h_flex().flex_shrink_0().child(sep()).child(button).into_any_element()
@@ -12335,7 +12335,7 @@ impl Workspace {
         // the projects' button, and while nothing is pinned, as the place to drop the first folder on. Not in the sidebar that comes
         // out of the rail, where no icon may move, issue 5330.)
         let pins_tree = !rail_layout && cx.global::<crate::settings::Settings>().sidebar_pins_tree;
-        let pins_heading = !pins_tree || pinned.is_empty() || cx.global::<crate::settings::Settings>().projects_on;
+        let pins_heading = !crate::win11::WIN11 && (!pins_tree || pinned.is_empty() || cx.global::<crate::settings::Settings>().projects_on);
         let pins_folded = pins_heading && folded("pinned");
         let pin_heading = if cx.global::<crate::settings::Settings>().projects_on && !rail {
             self.project_heading(header(""), p, cx)
@@ -12551,7 +12551,7 @@ impl Workspace {
         // issue 5330, so there the drives stay in their places and the tree comes after everything else)
         let drives_section = shown("drives") && (!self.shows_tree(rail) || rail_peek);
         let drives = if drives_section { places::in_drive_order(&cx.global::<crate::settings::Settings>().drive_order, drives) } else { Vec::new() };
-        let drives_folded = folded("drives");
+        let drives_folded = !crate::win11::WIN11 && folded("drives");
         // force-stopped USB drives (#3065): greyed rows with a Reconnect button, under the active drives
         let stopped: Vec<crate::stopped_drives::StoppedDrive> =
             if drives_section && !rail && !drives_folded { crate::stopped_drives::list(cx) } else { Vec::new() };
@@ -12598,11 +12598,11 @@ impl Workspace {
         // network drives under Network instead (discussion 1174): their rows are made with the others and put there below
         let net_apart = shown("network") && cx.global::<crate::settings::Settings>().sidebar_network_drives_apart;
         let is_net = |d: &rf_win::drives::Drive| net_apart && d.kind == rf_win::drives::DriveKind::Network;
-        if drives.iter().any(|d| !is_net(d)) || !drive_places.is_empty() || !stopped.is_empty() {
+        if !crate::win11::WIN11 && (drives.iter().any(|d| !is_net(d)) || !drive_places.is_empty() || !stopped.is_empty()) {
             col = col.child(self.sidebar_fold(header(t!("Sürücüler")), t!("Sürücüler"), "drives", drives_folded, rail, p, cx));
         }
         // (a folded section's rows are not made at all; the network drives listed under Network go with that section, not this one)
-        let net_folded = folded("network");
+        let net_folded = !crate::win11::WIN11 && folded("network");
         let drives: Vec<_> = drives.into_iter().filter(|d| if is_net(d) { !net_folded } else { !drives_folded }).collect();
         let drive_places = if drives_folded { Vec::new() } else { drive_places };
         let mut net_drive_rows: Vec<AnyElement> = Vec::new();
@@ -12854,7 +12854,7 @@ impl Workspace {
             }
         }
         let network = self.places.read(cx).network.clone();
-        if shown("network") {
+        if !crate::win11::WIN11 && shown("network") {
             col = col.child(self.sidebar_fold(header(t!("Ağ")), t!("Ağ"), "network", folded("network"), rail, p, cx));
         }
         if shown("network") && !folded("network") {
@@ -13081,7 +13081,7 @@ impl Workspace {
                     )
             })
             // (not while Settings is the command bar's button: issue 295)
-            .when(!settings_on_bar, |d| {
+            .when(!settings_on_bar && !crate::win11::WIN11, |d| {
                 d.child(div().when(!explorer_look, |d| d.mx_2()).h(px(1.)).when(explorer_look, |d| d.flex_shrink_0()).bg(p.divider))
                     // (in the Explorer look with the list's own insets, so that its row lines up with the places above it: 8 px in at
                     // the left, it stood 6 px right of them and ran past their right edge; on the rail, 2 px a side like the list there)
@@ -13403,7 +13403,42 @@ impl Workspace {
                             .on_click(|_, _, cx| crate::addons_page::update_waiting_now(cx))
                     }))
                     .children(ms.filter(|_| in_folder && perf).map(|ms| format!("{ms} ms")))
-                    .children(perf.then(|| render_backend_badge(p))),
+                    .children(perf.then(|| render_backend_badge(p)))
+                    .children(in_folder.then(|| {
+                        div()
+                            .id("status-view")
+                            .size(px(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(theme::RADIUS_SM)
+                            .text_color(p.text_secondary)
+                            .hover(|s| s.bg(p.hover).text_color(p.text))
+                            .tooltip(|_, cx| rf_ui::tooltip::label(t!("Görünüm"), cx))
+                            .child(Icon::new(L::LayoutGrid).size(icon::SM))
+                            .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                                let which = crate::ctx_menu::BarMenu::View {
+                                    dual: this.tabs[this.active].right.is_some(),
+                                    shelf: this.shelf_open,
+                                };
+                                let view = this.active_tab().clone();
+                                let _ = view.update(cx, |v, cx| v.show_bar_menu(which, ev.position(), window, cx));
+                            }))
+                    }))
+                    .children(in_folder.then(|| {
+                        div()
+                            .id("status-details")
+                            .size(px(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(theme::RADIUS_SM)
+                            .when(self.preview_open, |d| d.bg(p.selection).text_color(p.text))
+                            .when(!self.preview_open, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover).text_color(p.text)))
+                            .tooltip(|_, cx| rf_ui::tooltip::label(t!("Önizleme bölmesi  (Alt+P)"), cx))
+                            .child(Icon::new(L::PanelRight).size(icon::SM))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_preview(cx)))
+                    })),
             )
     }
 }

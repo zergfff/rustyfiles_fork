@@ -16,3 +16,13 @@
   transparent (that left the bare window visible for a frame). It now slides only. While the
   first listing is being read the content surface is painted immediately; the spinner appears
   only after the usual 400 ms slow-source delay.
+
+## Compared against the user's Win11 screenshot
+
+- The navigation pane no longer shows the clone's Pinned/Drives/Network section headings in the
+  clone; the rows follow each other as Explorer's do. Drives no longer draw capacity bars/numbers
+  (`sidebar_drive_bars/space/free` off), and the bottom Settings row is gone (Ctrl+, still opens
+  Settings). The bottom Recycle Bin row was already hidden by the default section list.
+- The command bar's Filter and Preview/Details buttons are gone in the clone; the preview/details
+  toggle now stands in the status bar, beside a View button, where Explorer has them.
+- Native toolbar glyphs, Segoe UI metrics and shell sidebar/tab icons remain on.

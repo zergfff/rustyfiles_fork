@@ -126,6 +126,9 @@ pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
     s.windows_file_explorer_theme = true;
     s.explorer_metrics = true;
     s.sidebar_windows_icons = true;
+    s.sidebar_drive_bars = false;
+    s.sidebar_drive_space = false;
+    s.sidebar_drive_free = false;
     s.toolbar_windows_icons = true;
     s.hide_app_name_in_title = true;
     s.show_statusbar = true;
