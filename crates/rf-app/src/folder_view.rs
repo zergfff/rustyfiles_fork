@@ -3405,7 +3405,6 @@ impl FolderView {
                             let f = crate::nav_anim::frame(kind, t);
                             el.when(f.dx.abs() > 0.05, |d| d.left(px(f.dx)))
                                 .when(f.dy.abs() > 0.05, |d| d.top(px(f.dy)))
-                                .when(f.opacity < 0.999, |d| d.opacity(f.opacity))
                         },
                     ),
             )
@@ -13267,9 +13266,16 @@ impl FolderView {
             } else {
                 empty_state(p, L::TriangleAlert, crate::i18n::td(err), t!("Klasör açılamadı")).into_any_element()
             }
-        } else if shown == 0 && self.loading && self.load_started.elapsed() >= SLOW_LOAD && self.rows_until_read().is_none() {
-            let text = self.search_stage.map_or_else(|| t!("Yükleniyor…").to_string(), |s| s.text().to_string());
-            empty_state(p, L::LoaderCircle, text, "").into_any_element()
+        } else if shown == 0 && self.loading && self.rows_until_read().is_none() {
+            // The old listing is cleared as the next one starts; without something under it the bare window
+            // showed for a frame on every folder switch (the "flash"). Paint the content surface at once,
+            // and the spinner only when the source is actually slow.
+            if self.load_started.elapsed() >= SLOW_LOAD {
+                let text = self.search_stage.map_or_else(|| t!("Yükleniyor…").to_string(), |s| s.text().to_string());
+                empty_state(p, L::LoaderCircle, text, "").into_any_element()
+            } else {
+                div().size_full().bg(p.content_bg).into_any_element()
+            }
         } else if shown == 0 && !self.loading && !empty_keeps_columns(self.view_mode, self.current_dir().is_some()) {
             empty_state(p, L::FolderOpen, self.empty_text().to_string(), "").into_any_element()
         } else if self.view_mode == ViewMode::Columns {

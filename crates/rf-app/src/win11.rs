@@ -122,7 +122,9 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
 pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
     if !WIN11 { return; }
     s.windows_file_explorer_theme = true;
+    s.explorer_metrics = true;
     s.sidebar_windows_icons = true;
+    s.toolbar_windows_icons = true;
     s.hide_app_name_in_title = true;
     s.show_statusbar = true;
     #[cfg(windows)]
@@ -164,6 +166,9 @@ pub(crate) fn apply_machine_settings(s: &mut crate::settings::Settings) {
             s.home_hidden.push("recent".to_string());
         }
     }
-    s.sidebar_hidden.retain(|k| k != "tags");
-    s.sidebar_hidden.push("tags".to_string());
+    // Windows 11's navigation pane has no Recycle Bin, Devices or Libraries sections; tags are a clone extra.
+    s.sidebar_hidden.retain(|k| !["tags", "recycle", "devices", "libraries"].contains(&k.as_str()));
+    for key in ["tags", "recycle", "devices", "libraries"] {
+        s.sidebar_hidden.push(key.to_string());
+    }
 }

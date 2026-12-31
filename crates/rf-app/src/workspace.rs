@@ -8391,7 +8391,11 @@ impl Workspace {
                     .child(
                         // sidebar toggle in the corner (Files has the pane button here, no app name)
                         // centered over the Back button below (title bar pads 12 px, the nav row 8 px)
-                        h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h_full().items_end().child({
+                        // (Windows 11's File Explorer has no such button: the navigation pane is toggled from
+                        // View > Show; the clone keeps the button only where it opens the compact tab actions)
+                        h_flex().flex_shrink_0().h_full().items_end()
+                        .when(!(crate::win11::WIN11 && self.compact.is_none()), |d| d.w(px(TITLEBAR_LEAD)))
+                        .when(!(crate::win11::WIN11 && self.compact.is_none()), |d| d.child({
                             let is_compact = self.compact.is_some();
                             div()
                                 .id("tab-actions")
@@ -8431,7 +8435,7 @@ impl Workspace {
                                     this.tab_actions_menu(window, cx);
                                 }))
                                 .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                        }),
+                        }))
                     )
                     .children(session_label)
                     .children(tabs)
