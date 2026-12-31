@@ -215,7 +215,7 @@ pub fn follow_default_apps(cx: &mut App) {
 /// icons and swapped in Windows' a moment later: the window kept changing for ~30 ms after the list was there (a start handed to the
 /// running app: 95 ms against an empty folder's 55, where Arke took 82; the speed test of 2026-12-08). These are few and small.
 static SHARED_ICONS: Mutex<Option<HashMap<u64, Arc<RenderImage>>>> = Mutex::new(None);
-const SHARED_ICONS_LIMIT: usize = 4096;
+const SHARED_ICONS_LIMIT: usize = 8192;
 
 fn shared_icon(key: u64) -> Option<Arc<RenderImage>> {
     SHARED_ICONS.lock().ok()?.as_ref()?.get(&key).cloned()
@@ -265,7 +265,7 @@ pub(crate) fn drop_shared_thumbs() {
     drop(old);
 }
 
-const SHARED_THUMBS_BYTES: usize = 48 << 20;
+const SHARED_THUMBS_BYTES: usize = 192 << 20;
 
 fn shared_thumb(key: u64) -> Option<(Arc<RenderImage>, usize, Option<PictureSource>)> {
     SHARED_THUMBS.lock().ok()?.as_ref()?.map.get(&key).cloned()

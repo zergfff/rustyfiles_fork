@@ -17,6 +17,9 @@ What changed for speed, and how to measure it.
 - Search index, name index, quick search, Ferry, archive-as-folder, DirectLook process.
 - Command palette and extra toolbar buttons.
 - Extra detail columns (tags/git/sync) are off, so those cells are not formatted.
+- Thumbnail cache: per-window budget 256 MB (up from 64), the cross-window shared cache 192 MB
+  (up from 48), icon cache 8192 entries (up from 4096). Revisiting folders and scrolling back
+  stays instant; memory use grows, which is accepted for speed.
 - Folder-size calculations are off (calculate/on-hover/on-request/network/Everything/button):
   Explorer has no size column for folders, and each one walked the tree.
 - Extra executables (`directlook.exe`, `rustyfiles-shellguard.exe`, `rustyfiles-launcher.exe`)

@@ -109,6 +109,8 @@ pub(crate) fn force_settings(s: &mut crate::settings::Settings) {
     s.folder_sizes_everything = false;
     s.folder_size_on_hover = false;
     s.show_perf_info = false;
+    // Bigger in-memory thumbnail cache: revisiting a folder stays instant (memory is cheap, the file may grow).
+    s.thumb_cache_mb = Some(256);
     // Follow the Windows setting: the native classic menu when Windows is set to it, the clone's
     // Win11-shaped menu (native shell labels/icons under the hood) when the new menu is default.
     s.menu.always_classic = !new_context_menu_is_default();
