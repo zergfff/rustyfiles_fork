@@ -41,6 +41,8 @@ pub enum MenuIcon {
     Mask(Arc<rf_win::ctxmenu::ShellIcon>),
     /// A colored dot (tags).
     Dot(Hsla),
+    /// A checkbox, ticked or empty (Explorer's column menu).
+    CheckBox(bool),
 }
 
 #[derive(Clone)]
@@ -1999,7 +2001,7 @@ impl MenuView {
                 .items_center()
                 .child(div().h(px(1.)).flex_1().mx(px(m.sep_inset)).bg(p.divider))
                 .into_any_element(),
-            Item::Action { label, icon, hint, enabled, checked, side, .. } => {
+            Item::Action { label, icon, hint, enabled, checked, side, mnemonic, .. } => {
                 let enabled = *enabled;
                 let side = side_col.then(|| side.as_ref().filter(|_| enabled).map(|s| side_button(level, ix, s, p, cx)));
                 let content = if self.surface.glass() {
@@ -2015,12 +2017,22 @@ impl MenuView {
                         ink,
                         self.windows_icons,
                         self.original_icons,
+                        *mnemonic,
                         cx,
                     )
                 } else {
                     row_content(
                         label.clone(),
-                        if *checked { MenuIcon::Lucide(L::Check) } else { icon.clone() },
+                        if *checked {
+                            // (Explorer's own menus mark the chosen row with a round dot, not a tick)
+                            if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+                                MenuIcon::Dot(p.text)
+                            } else {
+                                MenuIcon::Lucide(L::Check)
+                            }
+                        } else {
+                            icon.clone()
+                        },
                         hint.clone(),
                         false,
                         enabled,
@@ -2029,6 +2041,7 @@ impl MenuView {
                         ink,
                         self.windows_icons,
                         self.original_icons,
+                        *mnemonic,
                         cx,
                     )
                 };
@@ -2095,7 +2108,7 @@ impl MenuView {
                     .child(r)
                     .into_any_element()
             }
-            Item::Sub { label, icon, hint, .. } => div()
+            Item::Sub { label, icon, hint, mnemonic, .. } => div()
                 .id(("mr", level * 1000 + ix))
                 .h(px(m.row_h))
                 .flex_shrink_0()
@@ -2117,6 +2130,7 @@ impl MenuView {
                     ink,
                     self.windows_icons,
                     self.original_icons,
+                    *mnemonic,
                     cx,
                 ))
                 .into_any_element(),
@@ -2245,6 +2259,7 @@ fn row_content(
     p: &Palette,
     explorer_context: bool,
     original_icons: bool,
+    mnemonic: Option<char>,
     cx: &mut App,
 ) -> AnyElement {
     let icon_el: AnyElement = match icon {
@@ -2266,6 +2281,19 @@ fn row_content(
             }
         }
         MenuIcon::Dot(c) => div().size(px(sized(10.))).rounded_full().bg(c).into_any_element(),
+        MenuIcon::CheckBox(on) => {
+            let color = if enabled { p.text_secondary } else { p.text_tertiary };
+            div()
+                .size(px(sized(14.)))
+                .rounded(px(2.))
+                .border_1()
+                .border_color(color)
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |d| d.child(Icon::new(L::Check).size(px(sized(10.))).text_color(if enabled { p.text } else { p.text_tertiary })))
+                .into_any_element()
+        }
     };
     // Compact menus: Windows' 12 px text, the label 36 px from the edge. A row's side button stands at its end, before the shortcut,
     // instead of in the leading column, which is then there only for the ticks of a level that has them.
@@ -2285,11 +2313,27 @@ fn row_content(
             d.child(div().w(px(liquid::TICK_COL)).ml(px(-6.)).flex_shrink_0().flex().items_center().justify_center().children(lead_side.flatten().or(ticked)))
         })
         .child(div().w(icon_size()).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(menu_label(label, mnemonic)))
         .children(end_side.map(|b| div().flex_shrink_0().flex().items_center().justify_center().child(b)))
         .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
         .when(sub, |d| d.child(Icon::new(L::ChevronRight).size(px(sized(12.))).text_color(p.text_secondary)))
         .into_any_element()
+}
+
+/// The row's label with its access key underlined, as Explorer's own menus draw the key letter of a row (when the row carries a
+/// mnemonic that stands in its label).
+fn menu_label(label: SharedString, mnemonic: Option<char>) -> AnyElement {
+    if let Some(m) = mnemonic
+        && let Some((start, ch)) = label.char_indices().find(|(_, c)| c.to_lowercase().eq(m.to_lowercase()))
+    {
+        let end = start + ch.len_utf8();
+        let hl = HighlightStyle {
+            underline: Some(UnderlineStyle { thickness: px(1.), color: None, wavy: false }),
+            ..Default::default()
+        };
+        return StyledText::new(label).with_highlights(vec![(start..end, hl)]).into_any_element();
+    }
+    div().child(label).into_any_element()
 }
 
 /// A tooltip in a menu: with compact menus its text is the menu's 12 px, not the tooltips' usual 14. It folds inside the panel: a menu's

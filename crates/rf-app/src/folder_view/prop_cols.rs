@@ -1073,15 +1073,20 @@ impl FolderView {
         let me = cx.entity().downgrade();
         let fixed = |label: &str, on: bool, set: fn(&mut crate::settings::ColumnPrefs)| {
             let me = me.clone();
-            Item::action(label.to_string(), MenuIcon::None, move |_, cx| {
+            Item::action(label.to_string(), MenuIcon::CheckBox(on), move |_, cx| {
                 let _ = me.update(cx, |v, cx| v.update_cols(cx, set));
             })
-            .checked(on)
         };
         // (the rows are the columns this list can show, by the names its header has: in search results the type's column is the
         // Location, a creation date is never shown, and a duration only on a local disk; ticking those did nothing, issue 7692)
         let search = self.is_search();
-        let mut items = vec![fixed(t!("Değiştirme tarihi"), c.modified, |c| c.modified = !c.modified)];
+        let explorer = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let mut items = Vec::new();
+        if explorer && !search {
+            // (Explorer's column menu starts with Name, ticked and greyed out: the list always shows it)
+            items.push(Item::action(t!("Ad"), MenuIcon::CheckBox(true), |_, _| {}).enabled(false));
+        }
+        items.push(fixed(t!("Değiştirme tarihi"), c.modified, |c| c.modified = !c.modified));
         if !search {
             items.push(fixed(t!("Oluşturma tarihi"), c.created, |c| c.created = !c.created));
         }
@@ -1096,7 +1101,7 @@ impl FolderView {
             for col in chosen.iter() {
                 let (name, me) = (col.name.clone(), me.clone());
                 items.push(
-                    Item::action(label_of(&col.name), MenuIcon::None, move |_, cx| {
+                    Item::action(label_of(&col.name), MenuIcon::CheckBox(true), move |_, cx| {
                         let name = name.clone();
                         let _ = me.update(cx, |v, cx| {
                             v.update_cols(cx, move |cols| {
@@ -1105,8 +1110,7 @@ impl FolderView {
                                 cols.properties = c.to_setting();
                             })
                         });
-                    })
-                    .checked(true),
+                    }),
                 );
             }
         }
@@ -1123,7 +1127,7 @@ impl FolderView {
             items.push(Item::action(t!("Diğer sütunlar…"), MenuIcon::Lucide(L::Columns3), move |window, cx| {
                 let me = chooser_for.clone();
                 window.defer(cx, move |window, cx| crate::prop_chooser::open_for(Some(me), window, cx))
-            }));
+            }).hint(if explorer { "(M)" } else { "" }).mnemonic(if explorer { Some('m') } else { None }));
         }
         fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
     }

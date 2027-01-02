@@ -13,6 +13,14 @@ fn open(hive: Hive, key: &str) -> Option<Key> {
     }
 }
 
+/// Writes one of Explorer's own `Advanced` values, for the Explorer look only where its 查看 ▸ 显示 switch is meant to write the
+/// same value Windows' own checkbox keeps (rubric view-show-ext-toggle: `HideFileExt`).
+pub fn write_explorer_advanced(name: &str, value: u32) -> anyhow::Result<()> {
+    let key = windows_registry::CURRENT_USER.create(rf_core::desktop::virtuals::KEY_ADVANCED)?;
+    key.set_u32(name, value)?;
+    Ok(())
+}
+
 impl RegRead for SystemRegistry {
     fn string(&self, hive: Hive, key: &str, name: &str) -> Option<String> {
         open(hive, key)?.get_string(name).ok()

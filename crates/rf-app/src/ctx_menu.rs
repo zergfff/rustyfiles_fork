@@ -77,6 +77,10 @@ const RUSTYTREE: &str = "rustytree";
 
 static HAS_RUSTYTREE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the shell offers "pintohome" (0: not asked yet, 1: yes, 2: no). Windows 11 26300 has no such verb; the "…" menu's row is
+/// hidden there, as Explorer's own menu has no "Pin to Quick access" on that build either.
+static PINTOHOME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 /// Looks whether RustyTree is installed: at the start and after an add-on came or went, so that a menu does not ask the disk for it
 /// while it opens. Reads a file: call it off the interface thread.
 pub(crate) fn find_rustytree() {
@@ -318,6 +322,12 @@ impl FolderView {
             } else {
                 self.show_shell_fluent_menu(background, window, cx);
             }
+            return;
+        }
+        // Explorer look: the shell's own context menu ("直接用原生功能"): Windows draws the menu with its own verbs, icons and
+        // submenus (the same menu Explorer's "显示更多选项" opens) — nothing of ours to keep in step with the system.
+        if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+            self.show_native_menu(background, window, cx);
             return;
         }
         #[cfg(windows)]
@@ -1359,6 +1369,14 @@ impl FolderView {
     /// Properties of the current folder (background menu).
     pub(crate) fn folder_properties(&self, cx: &mut App) {
         let Some(dir) = self.current_dir() else { return };
+        // (Explorer look: Windows' own Properties sheet for the folder)
+        #[cfg(target_os = "windows")]
+        if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+            rf_win::sta::run(move |_hwnd| {
+                let _ = rf_win::shell::properties(&dir);
+            });
+            return;
+        }
         crate::properties_view::open(vec![dir], self.images.clone(), cx);
     }
 }
@@ -1538,6 +1556,11 @@ fn group_keys(group: GroupBy, has_paths: bool) -> Vec<GroupBy> {
     v
 }
 
+/// The first letter (lower case) of a label as its access key, for the menus that set no key of their own.
+fn first_mnemonic(label: &str) -> Option<char> {
+    label.chars().find(|c| c.is_alphanumeric()).and_then(|c| c.to_lowercase().next())
+}
+
 fn group_items(me: &Me, group: GroupBy, has_paths: bool) -> Vec<Item> {
     let label_of = |g: GroupBy| match g {
         GroupBy::None => t!("Yok"),
@@ -1554,7 +1577,12 @@ fn group_items(me: &Me, group: GroupBy, has_paths: bool) -> Vec<Item> {
     };
     group_keys(group, has_paths)
         .into_iter()
-        .map(|g| Item::action(label_of(g).to_string(), MenuIcon::None, act(me, move |v, _, cx| v.set_group(g, cx))).checked(group == g))
+        .map(|g| {
+            let label = label_of(g);
+            Item::action(label.to_string(), MenuIcon::None, act(me, move |v, _, cx| v.set_group(g, cx)))
+                .mnemonic(first_mnemonic(label))
+                .checked(group == g)
+        })
         .collect()
 }
 
@@ -1566,7 +1594,7 @@ pub enum BarMenu {
     /// menu has them). First the commands the bar had no room for.
     More(Vec<Item>),
     /// Layout + view toggles; the flags are workspace state shown as check marks.
-    View { dual: bool, shelf: bool },
+    View { dual: bool, shelf: bool, details: bool },
     /// The optional Compress button: the "Sıkıştır" submenu for the selection (discussion 677).
     Compress,
     /// The optional Extract button: the "Çıkar" submenu for the selected archives (discussion 677).
@@ -1640,6 +1668,60 @@ impl FolderView {
                 }
                 crate::ferry::menu_items(&sel, cx)
             }
+            BarMenu::More(_) if explorer_theme => {
+                // Explorer's own "…": 撤消 — 固定到快速访问 — 全部选择 / 全部取消 / 反向选择 — 属性 / 选项; our Settings entry is the one
+                // extra the user keeps (the navigation pane has no Settings row in this look)
+                let (undo, _) = crate::undo::next_labels();
+                let none = self.selected.is_empty();
+                let undo_m = undo.and_then(first_mnemonic);
+                let mut v: Vec<Item> = vec![
+                    Item::action(undo_text(undo), icon(L::Undo2), move |_, cx| crate::undo::undo(cx)).hint("Ctrl+Z").mnemonic(undo_m).enabled(undo.is_some()),
+                    Item::Separator,
+                ];
+                if let Some(dir) = self.location().path().map(std::path::Path::to_path_buf) {
+                    // (Windows 11 26300's shell has no "pintohome" verb: the row is hidden when the shell does not offer it, as Explorer's
+                    // own menu does there; the answer is asked once, off the interface's thread, and kept)
+                    let avail = PINTOHOME.load(std::sync::atomic::Ordering::Relaxed);
+                    if avail == 0 {
+                        let probe = dir.clone();
+                        std::thread::spawn(move || {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            rf_win::sta::run(move |owner| {
+                                let _ = tx.send(rf_win::ctxmenu::has_verb(owner, &ShellTarget::One(probe), "pintohome"));
+                            });
+                            let ok = rx.recv().unwrap_or(false);
+                            PINTOHOME.store(if ok { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+                        });
+                    }
+                    if avail != 2 {
+                        let shell_dir = dir.clone();
+                        let pin = act(&me, move |v, _, cx| v.pin(dir.clone(), cx));
+                        v.push(Item::action(t!("Hızlı erişime sabitle"), icon(L::Pin), move |window, cx| {
+                            pin(window, cx);
+                            // (also pin it in Windows' own Quick access, so Explorer's navigation pane lists it too)
+                            let dir = shell_dir.clone();
+                            rf_win::sta::run(move |owner| {
+                                if let Err(e) = rf_win::ctxmenu::invoke_verb(owner, &ShellTarget::One(dir), "pintohome", cursor()) {
+                                    PINTOHOME.store(2, std::sync::atomic::Ordering::Relaxed);
+                                    log::debug!("pintohome: {e:#}");
+                                }
+                            });
+                        }).mnemonic(Some('h')));
+                    }
+                }
+                v.push(Item::action(t!("Tümünü seç"), icon(L::SquareCheck), act(&me, |v, _, cx| v.select_all_items(cx))).hint("Ctrl+A").mnemonic(Some('t')));
+                v.push(Item::action(t!("Hiçbirini seçme"), icon(L::Square), act(&me, |v, _, cx| v.select_no_items(cx))).mnemonic(Some('i')).enabled(!none));
+                v.push(Item::action(t!("Seçimi tersine çevir"), icon(L::ArrowLeftRight), act(&me, |v, _, cx| v.invert_selected_items(cx))).mnemonic(Some('s')));
+                v.push(Item::Separator);
+                v.push(Item::action(t!("Özellikler"), icon(L::Wrench), act(&me, |v, _, cx| v.folder_properties(cx))).mnemonic(Some('z')));
+                v.push(Item::action(t!("Seçenekler"), icon(L::Settings), |_, _| {
+                    // Windows' own Folder Options dialog, the one Explorer's 选项 opens
+                    let _ = std::process::Command::new("control.exe").arg("folders").spawn();
+                }).mnemonic(Some('e')));
+                // (the one extra next to Explorer's own rows: named "rustyfiles <Settings>" with a sliders icon so it never reads as 选项)
+                v.push(Item::action(format!("rustyfiles {}", t!("Ayarlar")), icon(L::SlidersHorizontal), |w, cx| w.dispatch_action(Box::new(crate::actions::GoSettings), cx)).mnemonic(Some('a')));
+                crate::fluent_menu::without_stray_separators(v)
+            }
             BarMenu::More(no_room) => {
                 // (what it holds: `MORE_KEYS`, less what `more_left_out` takes away)
                 let (undo, redo) = crate::undo::next_labels();
@@ -1695,8 +1777,8 @@ impl FolderView {
                         act(&me, |v, _, cx| v.folder_properties(cx)),
                     )),
                     ("settings", Item::action(
-                        t!("Ayarlar"),
-                        icon(L::Settings),
+                        format!("rustyfiles {}", t!("Ayarlar")),
+                        icon(L::SlidersHorizontal),
                         |w, cx| w.dispatch_action(Box::new(crate::actions::GoSettings), cx),
                     )
                     .hint(crate::keymap_editor::menu_keys("Ctrl+,", cx))),
@@ -1709,6 +1791,54 @@ impl FolderView {
                 v.push(Item::Separator);
                 v.extend(keyed.into_iter().filter(|(k, _)| own && (k.is_empty() || !left_out(k))).map(|(_, it)| it));
                 crate::fluent_menu::without_stray_separators(v)
+            }
+            BarMenu::Sort if explorer_theme => {
+                // Explorer's own Sort menu: 名称 · 修改日期 · 类型 — 更多 (the other fields) — 递增 · 递减 — 分组依据
+                let sort = self.sort;
+                let (prop_items, by_prop) = self.property_sort_items(&me, cx);
+                let offers = self.sort_offers(cx);
+                let by = |label: &str, k: SortKey| {
+                    Item::action(label.to_string(), MenuIcon::None, act(&me, move |v, _, cx| {
+                        let s = v.sort.with_key(k);
+                        v.set_sort_spec(s, cx)
+                    }))
+                    .mnemonic(first_mnemonic(label))
+                    .checked(sort.key == k && !by_prop)
+                };
+                let dir_item = |label: &str, d: SortDir, key: char| {
+                    Item::action(label.to_string(), MenuIcon::None, act(&me, move |v, _, cx| {
+                        let mut s = v.sort;
+                        s.dir = d;
+                        v.set_sort_spec(s, cx)
+                    }))
+                    .mnemonic(Some(key))
+                    .checked(sort.dir == d)
+                };
+                let mut more = vec![by(t!("Oluşturma tarihi"), SortKey::Created), by(t!("Boyut"), SortKey::Size)];
+                if offers.tag {
+                    more.push(by(t!("Etiket"), SortKey::Tag));
+                }
+                if offers.path {
+                    more.push(by(t!("Konum"), SortKey::Path));
+                }
+                if offers.sync {
+                    more.push(by(t!("Eşitleme durumu"), SortKey::Sync));
+                }
+                more.extend(prop_items);
+                let mut g = group_items(&me, self.group, self.items_have_paths());
+                g.extend(self.property_group_items(&me, cx));
+                vec![
+                    by(t!("Ad"), SortKey::Name),
+                    by(t!("Değiştirme tarihi"), SortKey::Modified),
+                    by(t!("Tür"), SortKey::Type),
+                    Item::Separator,
+                    Item::sub(t!("Daha fazla"), MenuIcon::None, more).mnemonic(Some('f')),
+                    Item::Separator,
+                    dir_item(t!("Artan"), SortDir::Asc, 'r'),
+                    dir_item(t!("Azalan"), SortDir::Desc, 'z'),
+                    Item::Separator,
+                    Item::sub(t!("Gruplandır"), MenuIcon::None, g).mnemonic(Some('g')),
+                ]
             }
             BarMenu::Sort => {
                 // Files' layout: Sort ▸ / Group ▸, then the folder/file order; these apply to
@@ -1751,13 +1881,66 @@ impl FolderView {
                 }
                 v
             }
-            BarMenu::View { dual, shelf } if !crate::fluent_menu::in_window_menus() => {
+            BarMenu::View { details, .. } if explorer_theme => {
+                // Explorer's own View menu (Explorer look): the eight layouts, the details and preview pane switches, and
+                // Show ▸ with the navigation pane, hidden items, file extensions and check boxes.
+                let view = |which: u8, label: &str, cx: &App| {
+                    Item::action(label.to_string(), MenuIcon::None, act(&me, move |v, _, cx| v.set_explorer_view(which, cx)))
+                        .mnemonic(first_mnemonic(label))
+                        .checked(self.explorer_view_on(which, cx))
+                };
+                let st = cx.global::<crate::settings::Settings>();
+                let show = vec![
+                    Item::action(t!("Gezinme bölmesi").to_string(), MenuIcon::None, |w, cx| {
+                        w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx)
+                    })
+                    .mnemonic(Some('n'))
+                    .checked(st.sidebar_open),
+                    Item::action(t!("Gizli öğeler").to_string(), MenuIcon::None, act(&me, |v, _, cx| v.toggle_hidden(cx)))
+                        .mnemonic(Some('i'))
+                        .checked(self.filter.show_hidden),
+                    Item::action(t!("Dosya uzantıları").to_string(), MenuIcon::None, |_, cx| {
+                        crate::settings::update(cx, |s| s.show_extensions = !s.show_extensions)
+                    })
+                    .mnemonic(Some('d'))
+                    .checked(st.show_extensions),
+                    Item::action(t!("Öğe onay kutuları").to_string(), MenuIcon::None, |_, cx| {
+                        crate::settings::update(cx, |s| s.show_checkboxes = !s.show_checkboxes)
+                    })
+                    .mnemonic(Some('o'))
+                    .checked(st.show_checkboxes),
+                ];
+                vec![
+                    view(0, t!("Çok büyük simgeler"), cx),
+                    view(1, t!("Büyük simgeler"), cx),
+                    view(2, t!("Orta boyutlu simgeler"), cx),
+                    view(3, t!("Küçük simgeler"), cx),
+                    view(4, t!("Liste"), cx),
+                    view(5, t!("Ayrıntılar"), cx),
+                    view(6, t!("Döşemeler"), cx),
+                    view(7, t!("İçerik görünümü"), cx),
+                    Item::Separator,
+                    Item::sub(t!("Göster").to_string(), MenuIcon::None, show).mnemonic(Some('g')),
+                    Item::Separator,
+                    Item::action(t!("Ayrıntılar bölmesi").to_string(), MenuIcon::None, |w, cx| {
+                        w.dispatch_action(Box::new(crate::actions::ToggleDetails), cx)
+                    })
+                    .mnemonic(Some('y'))
+                    .checked(details),
+                    Item::action(t!("Önizleme paneli").to_string(), MenuIcon::None, |w, cx| {
+                        w.dispatch_action(Box::new(crate::actions::TogglePreview), cx)
+                    })
+                    .mnemonic(Some('ö'))
+                    .checked(st.preview_open),
+                ]
+            }
+            BarMenu::View { dual, shelf, .. } if !crate::fluent_menu::in_window_menus() => {
                 // Files' layout flyout (tiles, size slider, switches)
                 // opened after this update: its first frame reads this view
                 window.defer(cx, move |window, cx| crate::layout_panel::open(me, dual, shelf, pos, window, cx));
                 return;
             }
-            BarMenu::View { dual, shelf } => {
+            BarMenu::View { dual, shelf, .. } => {
                 let mut v = layout_items(&me, self.view_mode, self.grid_style, cx);
                 v.push(Item::Separator);
                 // (an item pinned to the command bar is left out here, so it is not offered twice: discussion 2971)
@@ -1803,6 +1986,178 @@ impl FolderView {
             fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
         }
     }
+
+    /// The Explorer look's folder background menu rows: View ▸ / Sort by ▸ / Group by ▸ submenus and Refresh / Options rows, as
+    /// Explorer's own background menu has them (the shell's classic folder menu carries none of these; Windows 11 26300).
+    pub(crate) fn explorer_bg_menu_rows(&self, cx: &App) -> (Vec<rf_win::ctxmenu::ExtraSub>, Vec<rf_win::ctxmenu::ExtraItem>) {
+        use rf_win::ctxmenu::{ExtraItem, ExtraSub, SubMark, SubRow};
+        let row = |id: u32, label: &str, mark: SubMark| SubRow::Item { id, label: label.to_string(), enabled: true, mark };
+        let mark = |on: bool| if on { SubMark::Dot } else { SubMark::None };
+        let view_labels = [
+            t!("Çok büyük simgeler"),
+            t!("Büyük simgeler"),
+            t!("Orta boyutlu simgeler"),
+            t!("Küçük simgeler"),
+            t!("Liste"),
+            t!("Ayrıntılar"),
+            t!("Döşemeler"),
+            t!("İçerik görünümü"),
+        ];
+        let mut view_rows: Vec<SubRow> = view_labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| row(BG_VIEW_BASE + i as u32, l, mark(self.explorer_view_on(i as u8, cx))))
+            .collect();
+        let st = cx.global::<crate::settings::Settings>();
+        let show_rows = vec![
+            row(BG_SHOW_NAV, t!("Gezinme bölmesi"), mark(st.sidebar_open)),
+            row(BG_SHOW_HIDDEN, t!("Gizli öğeler"), mark(self.filter.show_hidden)),
+            row(BG_SHOW_EXT, t!("Dosya uzantıları"), mark(st.show_extensions)),
+            row(BG_SHOW_CHK, t!("Öğe onay kutuları"), mark(st.show_checkboxes)),
+        ];
+        view_rows.push(SubRow::Separator);
+        view_rows.push(SubRow::Sub(ExtraSub { label: t!("Göster").to_string(), rows: show_rows }));
+        let sort = self.sort;
+        let sort_rows = vec![
+            row(BG_SORT_NAME, t!("Ad"), mark(sort.key == SortKey::Name)),
+            row(BG_SORT_MODIFIED, t!("Değiştirme tarihi"), mark(sort.key == SortKey::Modified)),
+            row(BG_SORT_TYPE, t!("Tür"), mark(sort.key == SortKey::Type)),
+            SubRow::Separator,
+            row(BG_SORT_ASC, t!("Artan"), mark(sort.dir == SortDir::Asc)),
+            row(BG_SORT_DESC, t!("Azalan"), mark(sort.dir == SortDir::Desc)),
+        ];
+        let label_of = |g: GroupBy| match g {
+            GroupBy::None => t!("Yok"),
+            GroupBy::Name => t!("Ad"),
+            GroupBy::Type => t!("Tür"),
+            GroupBy::Modified => t!("Değiştirme tarihi"),
+            GroupBy::Year => t!("Yıl"),
+            GroupBy::Month => t!("Ay"),
+            GroupBy::Day => t!("Gün"),
+            GroupBy::Created => t!("Oluşturma tarihi"),
+            GroupBy::Size => t!("Boyut"),
+            GroupBy::Tag => t!("Etiket"),
+            GroupBy::Folder | GroupBy::Property => t!("Klasör"),
+        };
+        let group_rows: Vec<SubRow> = group_keys(self.group, self.items_have_paths())
+            .into_iter()
+            .map(|g| row(BG_GROUP_BASE + group_slot(g), label_of(g), mark(self.group == g)))
+            .collect();
+        let subs = vec![
+            ExtraSub { label: t!("Görünüm").to_string(), rows: view_rows },
+            ExtraSub { label: t!("Sıralama ölçütü").to_string(), rows: sort_rows },
+            ExtraSub { label: t!("Gruplandır").to_string(), rows: group_rows },
+        ];
+        let extra = vec![
+            ExtraItem { id: BG_REFRESH, label: t!("Yenile").to_string(), enabled: true },
+            ExtraItem { id: BG_OPTIONS, label: t!("Seçenekler").to_string(), enabled: true },
+        ];
+        (subs, extra)
+    }
+
+    /// Runs one of the background menu's own rows ([`Self::explorer_bg_menu_rows`]).
+    pub(crate) fn apply_bg_menu_row(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match id {
+            BG_VIEW_BASE..=BG_VIEW_LAST => {
+                self.set_explorer_view((id - BG_VIEW_BASE) as u8, cx);
+                true
+            }
+            BG_SHOW_NAV => {
+                window.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
+                true
+            }
+            BG_SHOW_HIDDEN => {
+                self.toggle_hidden(cx);
+                true
+            }
+            BG_SHOW_EXT => {
+                crate::settings::update(cx, |s| s.show_extensions = !s.show_extensions);
+                true
+            }
+            BG_SHOW_CHK => {
+                crate::settings::update(cx, |s| s.show_checkboxes = !s.show_checkboxes);
+                true
+            }
+            BG_SORT_NAME | BG_SORT_MODIFIED | BG_SORT_TYPE => {
+                let key = match id {
+                    BG_SORT_NAME => SortKey::Name,
+                    BG_SORT_MODIFIED => SortKey::Modified,
+                    _ => SortKey::Type,
+                };
+                let s = self.sort.with_key(key);
+                self.set_sort_spec(s, cx);
+                true
+            }
+            BG_SORT_ASC | BG_SORT_DESC => {
+                let mut s = self.sort;
+                s.dir = if id == BG_SORT_ASC { SortDir::Asc } else { SortDir::Desc };
+                self.set_sort_spec(s, cx);
+                true
+            }
+            BG_GROUP_BASE..=BG_GROUP_LAST => {
+                let g = match id - BG_GROUP_BASE {
+                    0 => GroupBy::None,
+                    1 => GroupBy::Name,
+                    2 => GroupBy::Type,
+                    3 => GroupBy::Modified,
+                    4 => GroupBy::Year,
+                    5 => GroupBy::Month,
+                    6 => GroupBy::Day,
+                    7 => GroupBy::Created,
+                    8 => GroupBy::Size,
+                    9 => GroupBy::Tag,
+                    10 => GroupBy::Folder,
+                    _ => return false,
+                };
+                self.set_group(g, cx);
+                true
+            }
+            BG_REFRESH => {
+                self.refresh(cx);
+                true
+            }
+            BG_OPTIONS => {
+                // Windows' own Folder Options dialog, the one Explorer's 选项 opens
+                let _ = std::process::Command::new("control.exe").arg("folders").spawn();
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Ids of the Explorer look's background menu rows ([`FolderView::explorer_bg_menu_rows`]).
+const BG_VIEW_BASE: u32 = 200;
+const BG_VIEW_LAST: u32 = 207;
+const BG_SHOW_NAV: u32 = 210;
+const BG_SHOW_HIDDEN: u32 = 211;
+const BG_SHOW_EXT: u32 = 212;
+const BG_SHOW_CHK: u32 = 213;
+const BG_SORT_NAME: u32 = 220;
+const BG_SORT_MODIFIED: u32 = 221;
+const BG_SORT_TYPE: u32 = 222;
+const BG_SORT_ASC: u32 = 223;
+const BG_SORT_DESC: u32 = 224;
+const BG_GROUP_BASE: u32 = 240;
+const BG_GROUP_LAST: u32 = 255;
+const BG_REFRESH: u32 = 270;
+const BG_OPTIONS: u32 = 271;
+
+/// The slot of a group key in the background menu's Group by submenu.
+fn group_slot(g: GroupBy) -> u32 {
+    match g {
+        GroupBy::None => 0,
+        GroupBy::Name => 1,
+        GroupBy::Type => 2,
+        GroupBy::Modified => 3,
+        GroupBy::Year => 4,
+        GroupBy::Month => 5,
+        GroupBy::Day => 6,
+        GroupBy::Created => 7,
+        GroupBy::Size => 8,
+        GroupBy::Tag => 9,
+        GroupBy::Folder | GroupBy::Property => 10,
+    }
 }
 
 fn own_new_items(me: &Me) -> Vec<Item> {
@@ -1821,6 +2176,46 @@ fn own_new_folder(me: &Me) -> Item {
 
 fn own_new_text(me: &Me) -> Item {
     Item::action(t!("Metin belgesi"), icon(L::FileText), act(me, |v, w, cx| v.create_new(false, w, cx)))
+}
+
+/// Explorer's New menu (Explorer look): 文件夹, 快捷方式, then the shell's templates in the shell's own order — by extension
+/// (Word .docx, PowerPoint .pptx, 文本文档 .txt, Excel .xlsx) — with no key hints, no separator and no "folders from a list".
+fn explorer_new_items(me: &Me, session: u64, template: &[ShellItem], cx: &mut App) -> Vec<Item> {
+    let mut rest: Vec<ShellItem> = template
+        .iter()
+        .filter(|c| !c.separator && !c.verb.eq_ignore_ascii_case("NewFolder"))
+        .cloned()
+        .collect();
+    let link = rest.iter().position(|c| c.verb.eq_ignore_ascii_case("NewLink")).map(|i| rest.remove(i));
+    rest.sort_by(|a, b| {
+        let key = |c: &ShellItem| c.verb.trim_start_matches('.').to_lowercase();
+        rf_core::sort::natural_cmp(&key(a), &key(b))
+    });
+    let mut items = vec![Item::action(
+        t!("Klasör"),
+        MenuIcon::Tinted(L::Folder, crate::theme::kind_color(crate::icons::Category::Folder, true)),
+        act(me, |v, w, cx| v.create_new(true, w, cx)),
+    )];
+    if let Some(mut link) = link {
+        link.label = strip_accelerator(&link.label);
+        items.extend(to_items(me, session, std::slice::from_ref(&link), cx));
+    }
+    items.extend(to_items(me, session, &rest, cx));
+    items
+}
+
+/// "快捷方式(&S)" → "快捷方式": Explorer's own menu shows the name without its key letter.
+fn strip_accelerator(label: &str) -> String {
+    let t = label.trim_end();
+    if t.ends_with(')') {
+        if let Some(open) = t.rfind('(') {
+            let inside = &t[open + 1..t.len() - 1];
+            if !inside.is_empty() && inside.chars().all(|c| c.is_ascii_alphanumeric() || c == '&') {
+                return t[..open].trim_end().to_string();
+            }
+        }
+    }
+    label.to_string()
 }
 
 /// The order of the New menu: Folder and Shortcut first, a line, then every kind of file by its name, A to Z, ours (Text document)
@@ -3510,6 +3905,9 @@ fn split_shell_items(me: &Me, session: u64, shell: Vec<ShellItem>, background: b
         Some(v) => {
             // ours for Folder and Text (inline rename), the shell for every other template; Folder and Shortcut first, then the
             // kinds of file by name (`new_menu_order`)
+            if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+                return (Pending::Ready(Rc::new(more)), open_with, Pending::Ready(Rc::new(explorer_new_items(me, session, &v, cx))));
+            }
             let mut rest: Vec<ShellItem> = v
                 .into_iter()
                 .filter(|c| !c.separator && !c.verb.eq_ignore_ascii_case("NewFolder") && !c.verb.eq_ignore_ascii_case(".txt"))

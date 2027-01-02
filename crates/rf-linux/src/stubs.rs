@@ -257,6 +257,9 @@ pub mod ctxmenu {
         Ok(MenuOutcome::Dismissed)
     }
     pub fn release(_session: u64) {}
+    pub fn has_verb(_owner: isize, _target: &ShellTarget, _verb: &str) -> bool {
+        false
+    }
     pub fn invoke_verb(_owner: isize, _target: &ShellTarget, _verb: &str, _screen: (i32, i32)) -> anyhow::Result<()> {
         Ok(())
     }

@@ -5,7 +5,8 @@ git-fetch-with-cli = true
 # The C runtime goes into every program instead of being looked for on the PC (issue 448: on a Windows without the Visual C++
 # Redistributable, a fresh VM or an ARM64 PC, rustyfiles did not start: "vcruntime140.dll was not found", then 0xc000007b).
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+# x86-64-v3 = AVX2/FMA/BMI2: every mainstream Intel (Haswell 2013+) and AMD (Excavator/Zen 2015+) CPU; Win11 x64 only target.
+rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=x86-64-v3"]
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

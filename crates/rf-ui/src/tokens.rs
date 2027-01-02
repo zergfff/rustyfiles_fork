@@ -90,7 +90,8 @@ pub mod caption {
 
     pub const HEIGHT: Pixels = px(40.);
     pub const COMPACT_HEIGHT: Pixels = px(32.);
-    pub const BUTTON: Pixels = px(34.);
+    pub const BUTTON: Pixels = px(46.);
+    pub const BUTTON_H: Pixels = px(30.);
     pub const START: Pixels = px(12.);
     pub const MIN_TITLE: Pixels = px(80.);
     pub const TRAFFIC_LIGHTS: Pixels = px(80.);

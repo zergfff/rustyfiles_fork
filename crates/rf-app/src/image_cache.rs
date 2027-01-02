@@ -133,6 +133,11 @@ pub fn ui_px(px: u32) -> u32 {
     ((px * s + 99) / 100).max(px)
 }
 
+/// The interface scale in percent as last stored by [`set_ui_scale`] (250 at 250 %).
+pub fn ui_scale_percent() -> u32 {
+    UI_SCALE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The size a list row asks its icon at: the screen's pixels of the 16 px it is drawn at. Windows has a drawing of its own for each
 /// size, and Windows 10's folder at 32 px is a narrow one seen from the side, which came out blurred when a row shrank it to 16 (issue 2317).
 pub fn row_icon_px() -> u32 {
@@ -1175,6 +1180,33 @@ impl ImageCache {
     /// screen's pixels at 175 % and came out blurred (issue 253).
     pub fn shell_icon_ui(&mut self, parsing: &str, px: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         self.shell_icon(parsing, ui_px(px), cx)
+    }
+
+    /// [`shell_icon_ui`](Self::shell_icon_ui) for a navigation-pane row: a folder always gets its plain folder icon, never a preview of
+    /// what is inside it (Explorer's sidebar shows plain folder icons for pinned folders).
+    pub fn shell_icon_plain_ui(&mut self, parsing: &str, px: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let px = ui_px(px);
+        let generation = FOLDER_ICON_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        let key = key_of(&[&"shell-plain", &parsing, &px, &generation]);
+        let mut r = self.lookup(
+            key,
+            || {
+                let mut req = Request::new(key, std::path::PathBuf::from(parsing), px, Kind::Thumbnail);
+                req.plain_folder = true;
+                req
+            },
+            true,
+        );
+        if r.is_none() && generation > 0 {
+            // the picture of before stays while the new one is made: the row does not blink
+            let before = key_of(&[&"shell-plain", &parsing, &px, &(generation - 1)]);
+            if let Some(Slot::Ready(img, _)) = self.map.get(&before) {
+                r = Some(img.clone());
+            }
+        }
+        self.evict_over_budget();
+        self.release_evicted(cx);
+        r
     }
 
     /// [`shell_icon_state`](Self::shell_icon_state) for a picture drawn `px` big in the interface's pixels (see [`Self::shell_icon_ui`]).

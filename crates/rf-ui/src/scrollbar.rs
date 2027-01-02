@@ -82,6 +82,17 @@ enum Viewport {
     Columns(ScrollHandle),
 }
 
+/// Explorer's thin bar: a narrow thumb inset from the right edge, its track inset top and bottom, one colour (r29).
+#[derive(Clone, Copy)]
+pub struct ThinStyle {
+    pub width: Pixels,
+    pub inset_right: Pixels,
+    pub inset_top: Pixels,
+    pub inset_bottom: Pixels,
+    pub min_length: Pixels,
+    pub color: Hsla,
+}
+
 pub struct Scrollbar {
     id: ElementId,
     handle: Handle,
@@ -89,6 +100,7 @@ pub struct Scrollbar {
     mode: ScrollbarMode,
     viewport: Viewport,
     classic: Option<&'static scroll::Classic>,
+    thin: Option<ThinStyle>,
 }
 
 impl Scrollbar {
@@ -97,7 +109,7 @@ impl Scrollbar {
     }
 
     fn on(id: ElementId, handle: Handle, mode: ScrollbarMode) -> Self {
-        Self { id, handle, axis: Axis::Vertical, mode, viewport: Viewport::Handle, classic: None }
+        Self { id, handle, axis: Axis::Vertical, mode, viewport: Viewport::Handle, classic: None, thin: None }
     }
 
     pub fn horizontal(id: impl Into<ElementId>, handle: &ScrollHandle, mode: ScrollbarMode) -> Self {
@@ -124,6 +136,12 @@ impl Scrollbar {
         self
     }
 
+    /// The Explorer look's thin vertical bar with fixed insets and one ink.
+    pub fn thin(mut self, style: ThinStyle) -> Self {
+        self.thin = Some(style);
+        self
+    }
+
     /// Follow the visible edge even when the rows extend beyond it (issue 1442).
     pub fn within_columns(mut self, columns: &ScrollHandle) -> Self {
         self.viewport = Viewport::Rows(columns.clone());
@@ -141,6 +159,13 @@ impl Scrollbar {
             Viewport::Layout => layout,
             Viewport::Rows(columns) => visible_rows(bounds, columns.bounds()),
         };
+        if let Some(thin) = self.thin {
+            let height = (viewport.size.height - thin.inset_top - thin.inset_bottom).max(px(0.));
+            return Bounds::new(
+                point(viewport.right() - thin.inset_right - thin.width, viewport.top() + thin.inset_top),
+                size(thin.width, height),
+            );
+        }
         let reserve = matches!(&self.viewport, Viewport::Columns(rows) if rows.max_offset().y > px(0.));
         track_bounds(viewport, self.axis, self.classic.is_some(), reserve)
     }
@@ -207,8 +232,9 @@ impl Element for Scrollbar {
         })?;
         let bounds = self.handle.bounds();
         let track = self.track(bounds, layout);
-        let inset = if self.classic.is_some() { scroll::CLASSIC_INSET } else { scroll::INSET };
-        let Some(thumb) = Thumb::new(track, self.axis, bounds.size.along(self.axis), extent, offset, inset) else {
+        let inset = if self.thin.is_some() { px(0.) } else if self.classic.is_some() { scroll::CLASSIC_INSET } else { scroll::INSET };
+        let minimum = self.thin.map_or(scroll::MIN_LENGTH, |t| t.min_length);
+        let Some(thumb) = Thumb::with_minimum(track, self.axis, bounds.size.along(self.axis), extent, offset, inset, minimum) else {
             // A resize can remove the track before the pointer is released.
             state.release(&self.handle);
             state.activity.set(Activity::default());
@@ -373,18 +399,27 @@ impl State {
             self.wake_at_idle(end, window, cx);
         }
         if alpha > 0. {
-            let available = hit.bounds.size.along(thumb.axis.invert()) - scroll::INSET;
-            let width = (scroll::THUMB + (scroll::ACTIVE - scroll::THUMB) * expansion).min(available);
-            let bounds = thumb.bounds(hit.bounds, width, bar.classic.is_some());
-            let ink = if let Some(colors) = bar.classic {
-                let mut ink = colors.thumb;
-                ink.a += (colors.active.a - ink.a) * expansion;
-                ink
+            if let Some(thin) = bar.thin {
+                let bounds = Bounds::new(
+                    point(hit.bounds.right() - thin.width, thumb.position),
+                    size(thin.width, thumb.length),
+                );
+                let corner = radius::PILL.min(thin.width.min(thumb.length) / 2.);
+                window.paint_quad(fill(bounds, thin.color.opacity(alpha)).corner_radii(corner));
             } else {
-                theme.text_secondary.opacity(scroll::REST_OPACITY + (1. - scroll::REST_OPACITY) * expansion)
-            };
-            let corner = radius::PILL.min(width.min(thumb.length) / 2.);
-            window.paint_quad(fill(bounds, ink.opacity(alpha)).corner_radii(corner));
+                let available = hit.bounds.size.along(thumb.axis.invert()) - scroll::INSET;
+                let width = (scroll::THUMB + (scroll::ACTIVE - scroll::THUMB) * expansion).min(available);
+                let bounds = thumb.bounds(hit.bounds, width, bar.classic.is_some());
+                let ink = if let Some(colors) = bar.classic {
+                    let mut ink = colors.thumb;
+                    ink.a += (colors.active.a - ink.a) * expansion;
+                    ink
+                } else {
+                    theme.text_secondary.opacity(scroll::REST_OPACITY + (1. - scroll::REST_OPACITY) * expansion)
+                };
+                let corner = radius::PILL.min(width.min(thumb.length) / 2.);
+                window.paint_quad(fill(bounds, ink.opacity(alpha)).corner_radii(corner));
+            }
         }
         let interactive = visible || alpha > 0.;
         if interactive || reveal {

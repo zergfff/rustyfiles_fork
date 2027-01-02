@@ -16,7 +16,9 @@
 //!    A full path to a program typed ALONE (no arguments) names a file that exists, so it is a place and the tab goes to that file,
 //!    as the brief wants ("a folder or file that has the typed name always wins"); the same path with any argument is a command.
 //! 3. neither: the field does what it always did with a path that does not exist (the tab goes there and shows its message).
-//!    Nothing is started. A web address typed here is also "neither": it is handled as every other missing path was, nothing new.
+//!    Nothing is started. A web address typed here opens in the default browser, the folder staying as it was (rubric
+//!    addr-edit-url: see [`Workspace::enter_address_text`] and [`is_web_address`]); a missing local path keeps the address box
+//!    in edit mode with Explorer's notice (rubric addr-edit-path-enter, in the field's Enter handler).
 //!
 //! Looking at the disk, searching for the program and starting it all happen off the UI thread. The look at the disk is given
 //! [`LOOK_LIMIT`]: a dead mapped drive or a slow share must not hold the field; when the disk does not answer in time the text is
@@ -300,6 +302,20 @@ impl Workspace {
     ///
     /// Called by the Enter handler of the address field only.
     pub(super) fn enter_address_text(&mut self, text: String, from_completion: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Explorer: a web address typed into the address bar opens in the default browser and the folder stays as it was
+        // (rubric addr-edit-url: before this, https:// fell through the place parsers and was looked up as a missing folder).
+        if !from_completion && is_web_address(&text) {
+            let url = text.trim().to_string();
+            cx.background_spawn(async move {
+                if let Err(e) = rf_win::shell::open(std::path::Path::new(&url)) {
+                    log::warn!("address: a web address did not open: {e:#}");
+                }
+            })
+            .detach();
+            self.focus_active(window, cx);
+            cx.notify();
+            return;
+        }
         // Linux: a network address (smb://server/share, dav://host/) is connected through GVfs first, off the UI thread, and
         // the folder GVfs shows it at is opened (sftp:// is rustyfiles' own, as on Windows)
         #[cfg(target_os = "linux")]
@@ -472,6 +488,13 @@ impl Workspace {
 
 fn has_trailing_sep(raw: &str) -> bool {
     raw.trim().trim_matches('"').ends_with(['\\', '/'])
+}
+
+/// An `http://` or `https://` address typed into the address bar: a page for the default browser, not a folder.
+fn is_web_address(text: &str) -> bool {
+    let t = text.trim();
+    let lower = t.get(..8).unwrap_or(t).to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
 }
 
 fn picker_file_check_possible(typed: &Path, candidate: &Path, raw_text: &str, from_completion: bool) -> bool {
@@ -790,6 +813,18 @@ mod tests {
         // a web address is never opened or started
         assert!(matches!(run("https://example.com/a.txt", None, true), O::Neither));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The address bar hands http(s) addresses to the browser instead of looking them up as folders (rubric addr-edit-url).
+    #[test]
+    fn a_web_address_is_recognised() {
+        assert!(super::is_web_address("https://example.com"));
+        assert!(super::is_web_address("  HTTP://example.com/a?b=1  "));
+        assert!(super::is_web_address("https://例子.测试/路径"));
+        assert!(!super::is_web_address("C:\\Windows"));
+        assert!(!super::is_web_address("https:"));
+        assert!(!super::is_web_address("ftp://example.com"));
+        assert!(!super::is_web_address("面"));
     }
 
     #[test]

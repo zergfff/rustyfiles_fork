@@ -1,6 +1,8 @@
 //! English translations: (Turkish source string, English). Generated table; keep keys unique.
 
 pub const EN: &[(&str, &str)] = &[
+    ("Hızlı erişime sabitle", "Pin to Quick access"),
+    ("Daha fazla", "More"),
     ("Win+. ile rustyfiles emoji panelini aç", "Open the rustyfiles emoji panel with Win+."),
     ("rustyfiles çalışırken Dosya Gezgini ile birlikte de kullanabilirsiniz. Pano geçmişini açmaz.", "Works while rustyfiles is running, including alongside File Explorer. Does not turn on clipboard history."),
     ("Emoji ekledikten sonra paneli açık tut", "Keep the emoji panel open after inserting"),
@@ -746,6 +748,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Yapıştır  (Ctrl+V)", "Paste  (Ctrl+V)"),
     ("Yeni", "New"),
     ("Yeni öğe", "New item"),
+    ("{name} içinde ara", "Search in {name}"),
+    ("Ayrıntıları görmek ve bulut içeriğini paylaşmak için tek bir dosya seçin.", "Select a single file to view details and share cloud content."),
     ("Yeniden adlandır  (F2)", "Rename  (F2)"),
     ("Yok", "None"),
     ("Komut paleti  (Ctrl+Shift+P)", "Command palette  (Ctrl+Shift+P)"),
@@ -1603,6 +1607,12 @@ pub const EN: &[(&str, &str)] = &[
     ("Boş kalan genişliği Ad sütunu alsın", "The Name column takes the spare width"),
     ("Diğer sütunlar sağ kenarda durur; pencere genişleyince adlara daha çok yer kalır, daralınca önce Ad sütunu daralır.", "The other columns stand at the right edge: a wider window leaves more room for the names, and in a narrower one the Name column gives way first."),
     ("Gizli öğeler", "Hidden items"),
+    ("Çok büyük simgeler", "Extra large icons"),
+    ("Döşemeler", "Tiles"),
+    ("İçerik görünümü", "Content"),
+    ("Gezinme bölmesi", "Navigation pane"),
+    ("Ayrıntılar bölmesi", "Details pane"),
+    ("Öğe onay kutuları", "Item check boxes"),
     ("Korunan işletim sistemi dosyaları da", "Protected operating system files too"),
     ("desktop.ini, thumbs.db gibi sistem dosyaları", "System files such as desktop.ini and thumbs.db"),
     ("Nokta ile başlayan dosyaları göster", "Show files that start with a dot"),

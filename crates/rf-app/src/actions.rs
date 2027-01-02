@@ -47,6 +47,8 @@ gpui::actions!(
         SelectTab8,
         SelectTab9,
         FocusAddress,
+        /// F4: the address box with the history list under it (Explorer's own F4).
+        FocusAddressHistory,
         FocusSearch,
         ToggleHidden,
         OpenTerminal,
@@ -80,6 +82,7 @@ gpui::actions!(
         ViewDetails,
         ViewGrid,
         TogglePreview,
+        ToggleDetails,
         ToggleSidebar,
         ToggleDualPane,
         SwitchPane,
@@ -477,7 +480,8 @@ fn bind(cx: &mut App) {
         KeyBinding::new("shift-f6", MoveToOtherPane, f),
         KeyBinding::new("shift-delete", DeletePermanently, f),
         KeyBinding::new("f2", RenameItem, f),
-        KeyBinding::new("f4", EditFiles, f),
+        // (Explorer: F4 opens the address bar with its history list, it does not start a text editor on the selection)
+        KeyBinding::new("f4", FocusAddressHistory, None),
         KeyBinding::new("ctrl-shift-n", NewFolder, f),
         KeyBinding::new("shift-f10", ShowContextMenu, f),
         KeyBinding::new("menu", ShowContextMenu, f),

@@ -1002,6 +1002,28 @@ fn asker(owner: HWND, verb: &str) -> HWND {
     if front.is_invalid() { owner } else { front }
 }
 
+/// Whether the shell's context menu of `target` carries the canonical verb `verb` (e.g. "pintohome"). Call on the shell STA thread.
+pub fn has_verb(owner: HWND, target: &ShellTarget, verb: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID};
+    let Ok((cm, _, _site)) = context_menu_for(owner, target) else { return false };
+    let want = verb.trim();
+    unsafe {
+        let Ok(hmenu) = CreatePopupMenu() else { return false };
+        let _ = cm.QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
+        let n = GetMenuItemCount(Some(hmenu));
+        let mut found = false;
+        for pos in 0..n.max(0) {
+            let id = GetMenuItemID(hmenu, pos);
+            if (1..=0x7FFF).contains(&id) && verb_of(&cm, (id - 1) as usize).eq_ignore_ascii_case(want) {
+                found = true;
+                break;
+            }
+        }
+        let _ = DestroyMenu(hmenu);
+        found
+    }
+}
+
 /// Invokes a canonical verb ("properties", "Windows.ModernShare", "openas"…) on `target`
 /// without showing a menu. Call on the shell STA thread.
 pub fn invoke_verb(owner: HWND, target: &ShellTarget, verb: &str, screen: (i32, i32)) -> anyhow::Result<()> {

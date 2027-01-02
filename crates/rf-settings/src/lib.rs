@@ -3172,7 +3172,7 @@ impl Default for Settings {
             default_row_size: 1,
             default_grid_size: 2,
             show_hidden: false,
-            preview_open: true,
+            preview_open: false,
             picker_preview_open: true,
             picker_sidebar_rail: true,
             picker_see_through: false,
@@ -3352,11 +3352,11 @@ impl Default for Settings {
             folder_animations: FolderAnimPref::Off,
             folder_animations_on_tabs: true,
             folder_animation_speed: 100,
-            windows_file_explorer_theme: false,
+            windows_file_explorer_theme: true,
             menu_material: MenuMaterial::default(),
             compact_window: false,
-            explorer_metrics: false,
-            compact_menus: false,
+            explorer_metrics: true,
+            compact_menus: true,
             menu_close_submenu_on_leave: false,
             commandbar_over_list: false,
             commandbar_on_home: false,
@@ -3389,7 +3389,7 @@ impl Default for Settings {
             sound_waves: false,
             sound_hover_play: false,
             props_size: None,
-            app_icon: None,
+            app_icon: Some(r"C:\Windows\explorer.exe".into()),
             backdrop: BackdropPref::Mica,
             solid_cleartype: false,
             tint: None,
@@ -4180,7 +4180,7 @@ pub enum FileRead {
 }
 
 pub const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
-pub const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
+pub const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 159.;
 
 impl Settings {
     /// What a hovered Dock icon does: `dock_magnify`, but in Performance mode a plate where it would grow. That mode turns the Dock's

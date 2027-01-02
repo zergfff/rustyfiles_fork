@@ -160,6 +160,7 @@ const MENU_COPY_STEM: u32 = 27;
 const MENU_REMOVE_TAG: u32 = 28;
 const MENU_REFRESH: u32 = 29;
 const MENU_CLEAR_TAGS: u32 = 30;
+const MENU_NEW_WINDOW: u32 = 31;
 /// The rows of the classic menu's second menu for Ferry: a device nearby each, then the settings.
 const MENU_FERRY_BASE: u32 = 10_000;
 
@@ -170,6 +171,7 @@ const MENU_FERRY_BASE: u32 = 10_000;
 pub(crate) fn classic_extra_shown(id: u32, background: bool, mp: &crate::settings::MenuPrefs) -> bool {
     match id {
         MENU_NEW_TAB => mp.open_in_new_tab,
+        MENU_NEW_WINDOW => mp.open_in_new_window,
         MENU_PIN => mp.pin,
         MENU_COPY_PATH => background || mp.copy_path,
         MENU_COPY_NAME | MENU_COPY_STEM => mp.copy_name && (background || mp.copy_path),
@@ -2025,6 +2027,29 @@ impl FolderView {
         };
         let target_dir = if single_dir { items[0].clone() } else { dir.clone() };
         let mut extra = extra;
+        let mut bg_subs: Vec<rf_win::ctxmenu::ExtraSub> = Vec::new();
+        // (Explorer look: Windows' own menu as it is — none of our extra rows (unzip, tags, shelf, terminal…) sit in it; only the two
+        // rows Win11's folder menu opens with, which the shell's classic menu does not carry: open in a new tab, in a new window)
+        if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+            extra.clear();
+            // (inalterm is the chosen terminal: rf-win's menu hook removes the shell's Windows Terminal verb, and our terminal rows
+            // are not part of Explorer's menu — without them a folder has no "open in terminal" at all)
+            if rf_win::shell::is_inalterm_selected() && (background || single_dir) && crate::ctx_menu::can_open_terminal(&target_dir) {
+                extra.push(item(MENU_TERMINAL, crate::ctx_menu::terminal_labels().0));
+                extra.push(item(MENU_TERMINAL_ADMIN, crate::ctx_menu::terminal_labels().1));
+            }
+            if !background && single_dir {
+                extra.push(item(MENU_NEW_TAB, t!("Yeni sekmede aç")));
+                extra.push(item(MENU_NEW_WINDOW, t!("Yeni pencerede aç")));
+            }
+            // (Explorer's folder background menu: View ▸ / Sort by ▸ / Group by ▸ submenus and Refresh / Options, which the shell's
+            // classic folder menu has none of on Windows 11 26300)
+            if background {
+                let (subs, rows) = self.explorer_bg_menu_rows(cx);
+                bg_subs = subs;
+                extra.extend(rows);
+            }
+        }
         // the rows switched off in Settings › Context menu stay off here too (issue 620)
         let mp = cx.global::<crate::settings::Settings>().menu.clone();
         extra.retain(|i| classic_extra_shown(i.id, background, &mp));
@@ -2056,7 +2081,7 @@ impl FolderView {
             #[cfg(not(windows))]
             let pos = (0, 0);
             let r = if background {
-                rf_win::ctxmenu::show_for_background(owner, &dir, pos, extended, &extra)
+                rf_win::ctxmenu::show_for_background_with(owner, &dir, pos, extended, &extra, &bg_subs)
             } else {
                 rf_win::ctxmenu::show_for_items(owner, &items, pos, extended, &extra)
             };
@@ -2094,7 +2119,7 @@ impl FolderView {
                     }
                 });
             }
-            let _ = this.update(cx, |v, cx| match outcome {
+            let _ = this.update_in(cx, |v, window, cx| match outcome {
                 MenuOutcome::Custom(MENU_PASTE) => {
                     if let Some((paths, kind)) = clip {
                         crate::status_center::transfer_paste(cx, handle, kind, paths, paste_dir_ui.clone(), |_, _| {});
@@ -2124,6 +2149,9 @@ impl FolderView {
                 MenuOutcome::Custom(MENU_TERMINAL_ADMIN) => crate::ctx_menu::open_terminal_admin(target_dir.clone()),
                 MenuOutcome::Custom(MENU_NEW_TAB) => {
                     cx.emit(crate::folder_view::FolderEvent::OpenInNewTab(rf_core::Location::Path(target_dir.clone())))
+                }
+                MenuOutcome::Custom(MENU_NEW_WINDOW) => {
+                    cx.emit(crate::folder_view::FolderEvent::OpenInNewWindow(rf_core::Location::Path(target_dir.clone())))
                 }
                 MenuOutcome::Custom(MENU_PIN) => v.pin(target_dir.clone(), cx),
                 MenuOutcome::Custom(id @ (MENU_EXTRACT_HERE | MENU_EXTRACT_TO | MENU_EXTRACT_SMART)) => {
@@ -2189,6 +2217,9 @@ impl FolderView {
                             v.navigate(rf_core::Location::Path(parent.to_path_buf()), cx);
                         }
                     }
+                }
+                MenuOutcome::Custom(id) => {
+                    v.apply_bg_menu_row(id, window, cx);
                 }
                 _ => {}
             });
@@ -2642,6 +2673,20 @@ impl FolderView {
         let mut paths = self.selection_paths();
         if paths.is_empty() {
             paths.extend(self.current_dir());
+        }
+        // (Explorer look: Windows' own Properties sheet, as Alt+Enter and the "…" menu open it in File Explorer)
+        #[cfg(target_os = "windows")]
+        if cx.global::<crate::settings::Settings>().windows_file_explorer_theme && !paths.is_empty() && paths.iter().all(|p| p.exists()) {
+            let paths = paths.clone();
+            rf_win::sta::run(move |hwnd| {
+                if paths.len() > 1
+                    && rf_win::ctxmenu::invoke_verb(hwnd, &rf_win::ctxmenu::ShellTarget::Items(paths.clone()), "properties", (0, 0)).is_ok()
+                {
+                    return;
+                }
+                let _ = rf_win::shell::properties(&paths[0]);
+            });
+            return;
         }
         crate::properties_view::open(paths, self.images.clone(), cx);
     }

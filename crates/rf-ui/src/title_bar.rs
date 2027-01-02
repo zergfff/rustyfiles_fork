@@ -3,7 +3,7 @@
 use gpui::{AnyElement, App, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
     RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, TitlebarOptions,
     Window, WindowButton, WindowButtonLayout, WindowControlArea, WindowControls, WindowDecorations,
-    WindowOptions, point, rgb, transparent_black};
+    WindowOptions, div, point, px, rgb, transparent_black};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use gpui::MouseButton;
 
@@ -46,6 +46,10 @@ pub struct TitleBar {
     pub labels: Labels,
     pub height: Pixels,
     pub content: AnyElement,
+    /// No 1 px stroke under the bar (the Windows Explorer look: its address row starts right under the tabs).
+    pub no_border: bool,
+    /// A 1 px hairline at the bar's bottom edge drawn behind the tabs (Explorer look: dark #1D1D1D / light #DADADA, measured).
+    pub bottom_line: Option<Hsla>,
 }
 
 const STANDARD: WindowButtonLayout = WindowButtonLayout {
@@ -92,13 +96,32 @@ impl Surface {
         if fullscreen && matches!(self, Self::Window { .. }) { start + space::MD.to_pixels(rem) } else { start }
     }
 
-    fn button(self, button: WindowButton, labels: Labels, maximized: bool, side: Pixels) -> Stateful<Div> {
+    fn button(self, button: WindowButton, labels: Labels, maximized: bool, side: Pixels, top: bool) -> Stateful<Div> {
         let (area, icon, name) = labels.control(button, maximized);
         let control = h_flex().id(button.id()).role(Role::Button)
             .aria_label(SharedString::new_static(name))
-            .w(caption::BUTTON).h_full().flex_shrink_0().justify_center()
+            // (Explorer look: the caption glyphs centre at y 14.5, a 29 px box against the top of the bar)
+            .w(caption::BUTTON).h(if top { px(29.) } else { caption::BUTTON_H }).flex_shrink_0().justify_center()
             .window_control_area(area);
+        // (Explorer look: the caption glyphs sit 0.5-1 px left and 1 px up of the box's centre — measured at 1300 px: minimize
+        // ink 1173..1183 x 14..15, maximize 1218.5..1228.5 x 9.5..19.5, close 1265..1275 x 9.5..19.5)
+        let (dx, dy) = if top {
+            match button {
+                WindowButton::Minimize => (-0.5, -0.5),
+                WindowButton::Maximize => (-1., -1.),
+                WindowButton::Close => (-0.5, -1.),
+            }
+        } else {
+            (0., 0.)
+        };
         let icon = Icon::new(icon).size(side);
+        let wrap = |el: AnyElement| {
+            if top {
+                div().relative().left(px(dx)).top(px(dy)).child(el).into_any_element()
+            } else {
+                el
+            }
+        };
         let control = if button == WindowButton::Close {
             use std::sync::LazyLock;
             static CLOSE: LazyLock<(Hsla, Hsla)> = LazyLock::new(|| {
@@ -107,13 +130,13 @@ impl Surface {
             let (hover, pressed) = *CLOSE;
             control.hover(|s| s.bg(hover).text_color(colors::CLOSE_ICON))
                 .active(|s| s.bg(pressed).text_color(colors::CLOSE_ICON))
-                .child(icon)
+                .child(wrap(icon.into_any_element()))
         } else {
             let (hover, pressed, ink) = match self {
                 Self::Window { text, hover, pressed, .. } => (hover, pressed, text),
                 Self::Overlay => (caption::OVERLAY_HOVER, caption::OVERLAY_PRESSED, gpui::white()),
             };
-            control.hover(|s| s.bg(hover)).active(|s| s.bg(pressed)).child(icon.text_color(ink))
+            control.hover(|s| s.bg(hover)).active(|s| s.bg(pressed)).child(wrap(icon.text_color(ink).into_any_element()))
         };
         #[cfg(target_os = "linux")]
         let control = control
@@ -146,12 +169,19 @@ impl RenderOnce for TitleBar {
         controls.maximize &= window.is_resizable();
         let maximized = window.is_maximized();
         let buttons = |group| {
-            visible(group, controls).map(move |b| self.surface.button(b, self.labels, maximized, side))
+            visible(group, controls).map(move |b| self.surface.button(b, self.labels, maximized, side, self.no_border))
         };
         // GPUI mirrors the entire row, including the inset and the button order.
         let mut bar = h_flex().id("title-bar").w_full().flex_shrink_0().h(self.height)
             .bg(background).text_color(text);
-        if matches!(self.surface, Surface::Window { .. }) {
+        // (Explorer look: a 1 px hairline at the strip's bottom edge, behind the active tab that runs down into the address row)
+        if let Some(line) = self.bottom_line.filter(|_| self.no_border) {
+            bar = bar.relative().child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(line));
+        }
+        if self.no_border {
+            bar = bar.items_start();
+        }
+        if matches!(self.surface, Surface::Window { .. }) && !self.no_border {
             // The tabs sit against the bottom stroke, even over a clear material.
             bar = bar.border_b(BORDER).border_color(transparent_black());
         }

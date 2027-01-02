@@ -342,10 +342,15 @@ impl Palette {
             let material = light_explorer_uses_material();
             apply_explorer_light(&mut p, window.is_window_active(), material);
         }
+        if explorer_look && p.dark {
+            apply_explorer_dark(&mut p);
+        }
         if crate::settings::solid_backdrop() {
             // "Solid" material: Windows 11's plain window color instead of Mica. The Black theme stays pure black:
             // its bars and rail are clear, so a grey window ground showed through them as a tinted band (issue 2768)
-            p.window_bg = solid_window_bg(&p, crate::settings::theme_override() == crate::settings::ThemePref::Black);
+            // (r33: the light Explorer look's outer frame is #E8E8E8 like its title strip; the generic F3F3F3 showed as a
+            // 6.5 px paler rim round the address/command bar and the window's left/right/bottom edges)
+            p.window_bg = if explorer_look && !p.dark { hex(0xE8E8E8) } else { solid_window_bg(&p, crate::settings::theme_override() == crate::settings::ThemePref::Black) };
         }
         // Linux (issue 2): no Mica or Acrylic is painted behind the window there; the window is see-through and the compositor's blur
         // (Hyprland, KWin) shows through it instead, so the window's own tint carries the material: nearly opaque for Mica, clearer
@@ -411,6 +416,9 @@ impl Palette {
 
     /// Address bar background: `address_bar_bg` from `theme.toml` when set, else `content_bg` (issue 4162).
     pub fn address_bar_fill(&self) -> Hsla {
+        if self.address_bar_bg.is_none() && crate::settings::windows_file_explorer_theme() {
+            return if self.dark { hex(0x383838) } else { hex(0xFDFDFD) };
+        }
         self.address_bar_bg.unwrap_or(self.content_bg)
     }
 
@@ -451,26 +459,43 @@ pub fn light_explorer_uses_material() -> bool {
 /// With a backdrop material (`material`), the titlebar, address bar, toolbar, sidebar, content pane and active tab keep the light
 /// palette's translucent fills so the chosen material shows continuously across the window just as in the dark theme (issue 390).
 /// Without materials, or when "Solid" is chosen, Explorer's opaque light colours stay.
+/// File Explorer's dark surfaces, read off a Windows 11 24H2 window at 100%: the title bar is a touch lighter than the
+/// content, the tab and the navigation row are #2C2C2C, the address and search fields #383838, the status bar #1C1C1C.
+fn apply_explorer_dark(p: &mut Palette) {
+    p.titlebar_bg = hex(0x202020);
+    p.window_bg = hex(0x191919);
+    p.sidebar_bg = hex(0x191919);
+    p.content_bg = hex(0x191919);
+    p.toolbar_bg = hex(0x191919);
+    p.address_bg = hex(0x2C2C2C);
+    p.tab_active = hex(0x2C2C2C);
+    p.bar_bg = hex(0x1C1C1C);
+    // (measured on Explorer's dark window: its main text is pure white (255) and its secondary text (column headings, dates, types)
+    // is 222 where our dark palette's 94 % / 70 % white gave 241 / 186)
+    p.text = hex(0xFFFFFF);
+    p.text_secondary = hex(0xDEDEDE);
+}
+
 fn apply_explorer_light(p: &mut Palette, window_active: bool, material: bool) {
     if p.dark {
         return;
     }
-    if material {
-        let light = Palette::light();
-        p.titlebar_bg = light.titlebar_bg;
-        p.sidebar_bg = light.sidebar_bg;
-        p.content_bg = light.content_bg;
-        p.address_bg = light.address_bg;
-        p.toolbar_bg = light.toolbar_bg;
-        p.tab_active = light.tab_active;
-        return;
-    }
-    p.titlebar_bg = if window_active { hex(0xCCDEEC) } else { hex(0xE8E8E8) };
+    // (measured on Explorer's light window: white surfaces, #E8E8E8 title strip, #F8F8F8 active tab and address row — the material
+    // look's generic light palette gave F3F3F3 grays instead. The outer window frame is #E8E8E8 too, and dates/types are #6D6D6D.
+    // With Explorer's measures the list names and sidebar labels are pure black; the details pane's title keeps #1B1B1B.)
+    let _ = (window_active, material);
+    p.titlebar_bg = hex(0xE8E8E8);
+    p.window_bg = hex(0xE8E8E8);
     p.sidebar_bg = hex(0xFFFFFF);
     p.content_bg = hex(0xFFFFFF);
-    p.address_bg = hex(0xF0F5F9);
-    p.toolbar_bg = hex(0xFCFDFF);
-    p.tab_active = if window_active { hex(0xF0F5F9) } else { hex(0xF8F8F8) };
+    p.address_bg = hex(0xF8F8F8);
+    p.toolbar_bg = hex(0xFFFFFF);
+    p.tab_active = hex(0xF8F8F8);
+    p.bar_bg = hex(0xFFFFFF);
+    p.text = if crate::settings::explorer_metrics() { hex(0x000000) } else { hex(0x1B1B1B) };
+    p.text_secondary = hex(0x6D6D6D);
+    p.text_tertiary = hex(0xA0A0A0);
+    p.divider = hex(0xD6D6D6);
 }
 
 /// The material a window asks Windows for: the wanted one where Windows has materials, none where it has not (`rf_win::osver`,
@@ -578,6 +603,10 @@ impl Palette {
             labels: caption_labels(),
             height,
             content: content.into_any_element(),
+            // (Explorer's title bar has no 1 px stroke under it: the address row's colour starts at once, measured at y 40)
+            no_border: crate::settings::windows_file_explorer_theme(),
+            // (Explorer look: its strip ends with a 1 px hairline — #1D1D1D dark / #DADADA light, measured at y 39)
+            bottom_line: crate::settings::windows_file_explorer_theme().then(|| if self.dark { gpui::rgb(0x1D1D1D) } else { gpui::rgb(0xDADADA) }.into()),
         }
     }
 
@@ -783,13 +812,16 @@ pub fn accent_wash_amount(p: &Palette) -> f32 {
 }
 
 pub fn titlebar_h() -> Pixels {
-    if crate::settings::compact_window() { rf_ui::tokens::caption::COMPACT_HEIGHT } else { TITLEBAR_H }
+    // (a drawn frame measured 41 px high with a 40 px bar requested: one pixel is taken off in the Explorer look so its rows land
+    // where the native window has them — address row 40..88, command bar to 136, content from 136)
+    let h = if crate::settings::compact_window() { rf_ui::tokens::caption::COMPACT_HEIGHT } else { TITLEBAR_H };
+    if crate::settings::windows_file_explorer_theme() { h - px(1.) } else { h }
 }
 
 /// The address bar's row (`explorer`: the Windows File Explorer look, which keeps its own).
 pub fn address_row_h(explorer: bool) -> f32 {
     if explorer {
-        60.
+        48.
     } else if crate::settings::compact_window() {
         40.
     } else {
@@ -805,13 +837,15 @@ pub fn command_button_px() -> f32 {
 /// The command bar's row (`explorer`: as in [`address_row_h`]), unless Settings › "Command bar height" sets it. In the Explorer
 /// look its 32 px buttons have 8 px above and below (it was 58, 13 px a side, more room than the buttons need).
 pub fn command_bar_h(explorer: bool) -> f32 {
+    // Windows' own command bar is 46 px of content between its two 1 px lines: 48 px as the box, which holds the lines
+    if explorer {
+        return 48.;
+    }
     // Settings › "Command bar height" (issue 693)
     if let h @ 1.. = crate::settings::command_bar_height() {
         return f32::from(h);
     }
-    if explorer {
-        48.
-    } else if crate::settings::compact_window() {
+    if crate::settings::compact_window() {
         38.
     } else {
         44.

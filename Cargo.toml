@@ -217,6 +217,8 @@ opt-level = 2
 
 [profile.release]
 opt-level = 3
+# thin LTO: the fat LTO link of this tree took over an hour on the reference laptop (instrumented, one codegen unit); thin is a few
+# minutes and within a percent of it. PGO: tools/dev-loop/pgo.py (gen → run → use, ~30 min per pass).
 lto = "thin"
 codegen-units = 4
 panic = "abort"

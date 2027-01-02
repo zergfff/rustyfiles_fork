@@ -136,7 +136,8 @@ pub fn windows_theme_icon_glyph(icon: L) -> Option<&'static str> {
         L::ArrowRight => "\u{E72A}",
         L::ArrowDownUp | L::ArrowUpDown => "\u{E8CB}",
         L::ChevronDown => "\u{E70D}",
-        L::CirclePlus | L::Plus => "\u{E710}",
+        L::CirclePlus => "\u{ECC8}",
+        L::Plus => "\u{E710}",
         L::ClipboardCopy | L::Copy => "\u{E8C8}",
         L::ClipboardPaste => "\u{E77F}",
         L::Ellipsis => "\u{E712}",
@@ -404,6 +405,31 @@ pub fn part_label(ext: &str) -> String {
 }
 
 /// [`type_label`] for a folder or for a file's extension (lower case, no dot).
+/// Explorer's own type name for a file, from the Shell's file-type association ("Markdown 源文件", "PDF Document"), and for
+/// a folder the word Explorer uses ("文件夹"). Cached per extension: the Shell lookup costs a registry read.
+pub fn shell_type_label(path: Option<&std::path::Path>, is_dir: bool, ext: &str) -> String {
+    if is_dir {
+        return t!("Klasör").into();
+    }
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let key = ext.to_ascii_lowercase();
+    if let Some(v) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return v;
+    }
+    #[cfg(windows)]
+    let name = path
+        .and_then(|p| rf_win::fileinfo::type_name(p))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| type_label_of(false, &key));
+    #[cfg(not(windows))]
+    let name = { let _ = path; type_label_of(false, &key) };
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, name.clone());
+    }
+    name
+}
+
 pub fn type_label_of(dir: bool, ext: &str) -> String {
     if dir {
         return t!("Dosya klasörü").into();

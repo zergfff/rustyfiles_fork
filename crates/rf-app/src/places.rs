@@ -174,6 +174,27 @@ pub fn drive_name(d: &Drive) -> String {
     }
 }
 
+/// Explorer's name for a drive root as the address bar's first crumb shows it ("本地磁盘 (C:)", "T7 (D:)"). Cached per letter: the drive
+/// list is a syscall.
+pub fn drive_root_name(root: &std::path::Path) -> Option<String> {
+    let s = root.to_string_lossy();
+    let b = s.as_bytes();
+    let letter = match b {
+        [l, b':'] | [l, b':', b'\\'] if l.is_ascii_alphabetic() => l.to_ascii_uppercase(),
+        _ => return None,
+    };
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u8, String>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Some(v) = cache.lock().ok().and_then(|c| c.get(&letter).cloned()) {
+        return Some(v);
+    }
+    let name = rf_win::drives::list_drives().into_iter().find(|d| d.letter as u8 == letter).map(|d| drive_name(&d))?;
+    if let Ok(mut c) = cache.lock() {
+        c.insert(letter, name.clone());
+    }
+    Some(name)
+}
+
 /// Whether a drive's row gets the sidebar's eject/unmount button. Windows shows it on removable, optical and USB drives.
 /// Linux also shows it on mounted internal partitions, since udisks2 mounts those when they are opened; never on the root
 /// file system or on network mounts.

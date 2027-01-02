@@ -35,7 +35,7 @@ use crate::t;
 /// `FolderView::col_widths`. They are `ColumnPrefs::default()`'s (a test holds the two together).
 pub(super) const STOCK_W: [f32; 7] = [150., 150., 150., 100., 130., 120., 150.];
 /// Minimum automatic widths for the columns shown in the Explorer look's Details layout.
-const EXPLORER_MIN: [f32; 4] = [168., 168., 132., 90.];
+const EXPLORER_MIN: [f32; 4] = [162., 162., 135., 90.];
 /// The icons the sync column has room for: the state, and OneDrive's marks for a shared item and a shortcut. Always for all three,
 /// because the marks come in after the rows are drawn and the column would grow under the pointer (issue 2198).
 const SYNC_ICONS: f32 = 3.;
@@ -85,6 +85,9 @@ pub(super) fn kept(ix: usize, width: f32) -> u16 {
 pub(super) struct AutoCols {
     /// The measured width per column (`None`: not measured, the stored width holds).
     pub w: [Option<f32>; 7],
+    /// The width the content alone asks for, without the Explorer look's minimums: a double click on a column's edge
+    /// stores this width.
+    pub fit: [Option<f32>; 7],
     /// Some item of this folder has a tag: the tag column has something to show.
     pub tags_any: bool,
 }
@@ -258,16 +261,27 @@ impl FolderView {
         let tags_any = dir.is_none() || !tagged.is_empty();
 
         let fit_explorer = |width: f32, minimum: f32| if explorer_look { width.max(minimum) } else { width };
+        let fit_w: [Option<f32>; 7] = [
+            Some(fit(date_w, heading(t!("Değiştirme tarihi")), AIR)),
+            Some(fit(date_w, heading(t!("Oluşturma tarihi")), AIR)),
+            (!types.is_empty()).then(|| fit(type_w, heading(t!("Tür")), AIR)),
+            Some(fit(size_w, heading(t!("Boyut")), 0.)),
+            (!tagged.is_empty()).then(|| fit(tag_w, heading(t!("Dosya etiketi")), AIR)),
+            (key.git != 0).then(|| fit(git_w, heading(t!("Git durumu")), AIR)),
+            Some(fit_sync(heading(t!("Eşitleme durumu")), sort_number, rem)),
+        ];
         self.auto_cols = AutoCols {
             w: [
-                Some(fit_explorer(fit(date_w, heading(t!("Değiştirme tarihi")), AIR), EXPLORER_MIN[0])),
-                Some(fit_explorer(fit(date_w, heading(t!("Oluşturma tarihi")), AIR), EXPLORER_MIN[1])),
-                (!types.is_empty()).then(|| fit_explorer(fit(type_w, heading(t!("Tür")), AIR), EXPLORER_MIN[2])),
-                Some(fit_explorer(fit(size_w, heading(t!("Boyut")), 0.), EXPLORER_MIN[3])),
+                // (Explorer's own widths at 1300 px: 名称 takes what is left, 修改日期 162, 类型 135, 大小 90 — measured on its window)
+                Some(if explorer_look { EXPLORER_MIN[0] } else { fit(date_w, heading(t!("Değiştirme tarihi")), AIR) }),
+                Some(if explorer_look { EXPLORER_MIN[1] } else { fit(date_w, heading(t!("Oluşturma tarihi")), AIR) }),
+                (!types.is_empty()).then(|| if explorer_look { EXPLORER_MIN[2] } else { fit(type_w, heading(t!("Tür")), AIR) }),
+                Some(if explorer_look { EXPLORER_MIN[3] } else { fit(size_w, heading(t!("Boyut")), 0.) }),
                 (!tagged.is_empty()).then(|| fit(tag_w, heading(t!("Dosya etiketi")), AIR)),
                 (key.git != 0).then(|| fit(git_w, heading(t!("Git durumu")), AIR)),
                 Some(fit_sync(heading(t!("Eşitleme durumu")), sort_number, rem)),
             ],
+            fit: fit_w,
             // (a place that is not a folder, and a search, keep the column as it was: its items are not "this folder's")
             tags_any,
         };
@@ -332,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_dragged_column_keeps_its_width_and_only_the_stock_width_is_automatic() {
-        let auto = AutoCols { w: [Some(135.), Some(135.), Some(112.), Some(98.), Some(90.), Some(110.), Some(77.)], tags_any: true };
+        let auto = AutoCols { w: [Some(135.), Some(135.), Some(112.), Some(98.), Some(90.), Some(110.), Some(77.)], fit: [None; 7], tags_any: true };
         let mut stored = [150., 150., 150., 100., 130., 120., 150., 240., 130., 140., 90., 106., 90.];
         assert_eq!(auto.apply(stored), [135., 135., 112., 98., 90., 110., 77., 240., 130., 140., 90., 106., 90.], "commit, file age and duration columns keep their stored widths");
         stored[2] = 220.; // the user widened the type column

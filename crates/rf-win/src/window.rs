@@ -202,6 +202,16 @@ pub fn set_border_color(hwnd: isize, colorref: u32) {
     }
 }
 
+/// The colour Windows 11 paints the window's frame and caption bar with, as a COLORREF (0x00BBGGRR); `None` restores the system colour.
+pub fn set_caption_color(hwnd: isize, colorref: Option<u32>) {
+    use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
+    // (DWMWA_COLOR_DEFAULT: the theme's own caption colour)
+    let v: u32 = colorref.unwrap_or(0xFFFF_FFFF);
+    unsafe {
+        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_CAPTION_COLOR, &v as *const _ as _, std::mem::size_of::<u32>() as u32);
+    }
+}
+
 pub fn set_dark_mode(hwnd: isize, dark: bool) {
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     let v: i32 = dark as i32;

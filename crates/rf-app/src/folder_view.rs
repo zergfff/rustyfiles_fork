@@ -2436,6 +2436,9 @@ pub struct FolderView {
     /// Ctrl takes the marks off.
     tc_unmark: bool,
     pub loading: bool,
+    /// A local-folder load that keeps the previous listing painted until the new listing's first message arrives (no blank
+    /// frame, i.e. no flash, when switching folders in the sidebar).
+    pending_fresh: bool,
     pub error: Option<String>,
     /// "Continue" on an "Access denied" folder is waiting for Windows' prompt and icacls ([`Self::grant_access`]).
     granting: bool,
@@ -3093,6 +3096,7 @@ impl FolderView {
             tc_on: false,
             tc_unmark: false,
             loading: false,
+            pending_fresh: false,
             error: None,
             granting: false,
             load_ms: None,
@@ -3419,8 +3423,10 @@ impl FolderView {
             cx.emit(FolderEvent::ConnectNetwork(address, None));
             return;
         }
-        // Settings → "This PC opens Home": the drives are on Home too (and This PC is never put in the history)
-        let to = if this_pc_to_home(cx.global::<crate::settings::Settings>().this_pc_opens_home, &to) { Location::Home } else { to };
+        // Settings → "This PC opens Home": the drives are on Home too (and This PC is never put in the history). In the Explorer look
+        // This PC stays This PC, as in Windows' own window
+        let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let to = if this_pc_to_home(cx.global::<crate::settings::Settings>().this_pc_opens_home && !explorer_look, &to) { Location::Home } else { to };
         // the subfolders of a compared tab: the other pane opens the same folder (`compare::compare_follow`), once this one is done
         if let Some((other, there)) = self.compare_follow(&to, cx) {
             cx.defer(move |cx| {
@@ -4581,7 +4587,7 @@ impl FolderView {
     fn load(&mut self, cx: &mut Context<Self>) {
         // This PC reached by Back, Forward, a saved session or a pane made on it (not by `navigate`): Home takes its place in the
         // history, so Back does not land on it again and again
-        if this_pc_to_home(cx.global::<crate::settings::Settings>().this_pc_opens_home, self.location()) {
+        if this_pc_to_home(cx.global::<crate::settings::Settings>().this_pc_opens_home && !cx.global::<crate::settings::Settings>().windows_file_explorer_theme, self.location()) {
             self.history.replace_current(Location::Home);
         }
         // A tag that was deleted (its row in the sidebar offers that, issue 4932), open at the moment or reached by Back: an empty page
@@ -5084,37 +5090,14 @@ impl FolderView {
             self.reread_failed = false;
             self.nav_anim = None;
             self.soft_pending = None;
-            Arc::make_mut(&mut self.entries).clear();
-            self.picker_links = Default::default();
-            self.entries_gen += 1;
-            self.grouped_at = 0;
-            self.photo_aspects.clear();
-            self.parents.clear();
-            self.shell_items.clear();
-            self.shell_kept.clear();
-            self.shell_kept_ix.clear();
-            self.shell_merge_wait = None;
-            self.shell_merge_task = None;
-            self.shell_title = None;
-            self.shell_trail.clear();
-            self.shell_address = None;
-            self.search_stage = None;
-            self.visible.clear();
-            // (issue 3669: the grouped rows belong to the old listing. Keeping them lets Photos read
-            // visible indices that are already gone while the next folder loads)
-            self.rows.clear();
-            self.row_of_vi.clear();
-            self.photo_layout = None;
-            self.selected.clear();
-            self.bump_selection();
-            self.cursor = None;
-            self.anchor = None;
-            self.focus_walk = false;
-            self.error = None;
-            self.load_ms = None;
-            self.back_row = None;
-            self.reveal_after_sort = false;
-            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            // (a local folder opened while a listing is already on screen: keep the old rows painted and clear them on the
+            // new listing's first message — clearing here and waiting for the worker painted a blank frame at every
+            // sidebar folder switch, seen as a flash; slow/other locations clear at once as before)
+            if self.defer_fresh_ok() {
+                self.pending_fresh = true;
+            } else {
+                self.clear_listing_state();
+            }
             // slow sources (offline share, FTP, big network folder): show a placeholder after a
             // moment instead of a blank pane; fast folders never see it
             self._slow_task = Some(cx.spawn(async move |this, cx| {
@@ -5659,9 +5642,57 @@ impl FolderView {
         cx.notify();
     }
 
+    /// Whether a load may keep the previous listing on screen until its first message (`pending_fresh`).
+    fn defer_fresh_ok(&self) -> bool {
+        !self.rows.is_empty()
+            && self.error.is_none()
+            && (matches!(self.location(), Location::Home)
+                || matches!(self.location(), Location::Path(p) if !rf_core::hyperdrive::is_cloud(p)))
+    }
+
+    /// Clears what the previous listing showed (rows, selection, caches). Called when a folder's listing starts, or — with
+    /// `pending_fresh` — from `apply` on the new listing's first message, so the old rows stay until the new ones arrive.
+    fn clear_listing_state(&mut self) {
+        Arc::make_mut(&mut self.entries).clear();
+        self.picker_links = Default::default();
+        self.entries_gen += 1;
+        self.grouped_at = 0;
+        self.photo_aspects.clear();
+        self.parents.clear();
+        self.shell_items.clear();
+        self.shell_kept.clear();
+        self.shell_kept_ix.clear();
+        self.shell_merge_wait = None;
+        self.shell_merge_task = None;
+        self.shell_title = None;
+        self.shell_trail.clear();
+        self.shell_address = None;
+        self.search_stage = None;
+        self.visible.clear();
+        // (issue 3669: the grouped rows belong to the old listing. Keeping them lets Photos read
+        // visible indices that are already gone while the next folder loads)
+        self.rows.clear();
+        self.row_of_vi.clear();
+        self.photo_layout = None;
+        self.selected.clear();
+        self.bump_selection();
+        self.cursor = None;
+        self.anchor = None;
+        self.focus_walk = false;
+        self.error = None;
+        self.load_ms = None;
+        self.back_row = None;
+        self.reveal_after_sort = false;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
     fn apply(&mut self, generation: u64, msgs: Vec<Msg>, cx: &mut Context<Self>) {
         if generation != self.generation {
             return;
+        }
+        if self.pending_fresh {
+            self.pending_fresh = false;
+            self.clear_listing_state();
         }
         if self.soft_pending.is_some() {
             self.apply_soft(msgs, cx);
@@ -7786,7 +7817,15 @@ impl FolderView {
         } else {
             &ROW_SIZES
         };
-        px(sizes[(self.row_size as usize).min(sizes.len() - 1)])
+        let mut h = sizes[(self.row_size as usize).min(sizes.len() - 1)];
+        // (at 250 % Explorer's Details rows are 71 physical px apart — 28.4 logical — not 28 x 2.5 = 70: without this the rows drift
+        // ~2 logical px from native's by the sixth row; at 200 %/300 % 28 logical is exactly 56/84 physical and matches)
+        if crate::settings::explorer_metrics() && self.row_size == 1 && sizes.len() == EXPLORER_ROW_SIZES.len()
+            && h == 28. && crate::image_cache::ui_scale_percent() == 250
+        {
+            h = 28.4;
+        }
+        px(h)
     }
 
     /// How many stops the layout panel's size slider shows for the layout on screen: one per size it has
@@ -8202,6 +8241,45 @@ impl FolderView {
 
     pub fn set_view_mode(&mut self, m: ViewMode, cx: &mut Context<Self>) {
         self.set_layout(m, GridStyle::Tiles, cx)
+    }
+
+    /// Explorer's eight View menu choices (0 extra large icons, 1 large, 2 medium, 3 small, 4 list, 5 details, 6 tiles,
+    /// 7 content). The icon sizes pick a step of `GRID_SIZES`; Content is the List at its widest column stop.
+    pub(crate) fn set_explorer_view(&mut self, which: u8, cx: &mut Context<Self>) {
+        match which {
+            0..=3 => {
+                self.set_layout(ViewMode::Grid, GridStyle::Tiles, cx);
+                self.grid_size = [5u8, 4, 2, 0][which as usize];
+                self.remember_layout(cx);
+            }
+            4 => {
+                self.set_layout(ViewMode::Grid, GridStyle::List, cx);
+                crate::settings::update(cx, |s| s.list_item_width = 1);
+            }
+            5 => self.set_layout(ViewMode::Details, GridStyle::Tiles, cx),
+            6 => self.set_layout(ViewMode::Grid, GridStyle::Cards, cx),
+            _ => {
+                self.set_layout(ViewMode::Grid, GridStyle::List, cx);
+                crate::settings::update(cx, |s| s.list_item_width = 3);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether `which` of Explorer's View menu choices (see [`Self::set_explorer_view`]) is the layout now.
+    pub(crate) fn explorer_view_on(&self, which: u8, cx: &App) -> bool {
+        let list_w = cx.global::<crate::settings::Settings>().list_item_width;
+        match which {
+            0..=3 => {
+                self.view_mode == ViewMode::Grid
+                    && self.grid_style == GridStyle::Tiles
+                    && self.grid_size == [5u8, 4, 2, 0][which as usize]
+            }
+            4 => self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List && list_w <= 1,
+            5 => self.view_mode == ViewMode::Details,
+            6 => self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::Cards,
+            _ => self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List && list_w > 1,
+        }
     }
 
     /// View + grid look (Cards and List are grid styles).
@@ -11934,7 +12012,8 @@ impl FolderView {
     /// column. More than it shows is scrolled to (`h_off`).
     fn sideways_room(&self, cx: &App) -> (f32, f32) {
         let used = self.used_width(cx);
-        let avail = f32::from(self.content_width) - 20. - self.gutter();
+        // (the columns after Name run to the list's right edge: measured at 1024 the Type column is cut at the viewport's edge x 715.5)
+        let avail = f32::from(self.content_width) - 1.5;
         (used, (avail - self.name_now(cx)).max(0.).min(used))
     }
 
@@ -12047,12 +12126,28 @@ impl FolderView {
         if most < 1. {
             return None;
         }
-        let (start, share) = bar_thumb(self.h_off.clamp(0., most), most, shown);
+        let explorer = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        // (Explorer's thin bar spans the whole list, 17.5 px in from either edge, and its thumb is as long a share of the track
+        // as the list's width is of all the columns — measured at 1024×640: track 184..698, thumb 401.5 px, 2 px thick #959595)
+        let total = 10. + self.name_now(cx) + used;
+        // (measured at 1024: the thumb is 401.5 px where content_width / total gave 406 px, so the share uses content_width - 6;
+        // r37 sweep: cw - 4.5 overshot native's right end (585.5) by 1.5 px, cw - 6 was 0.5 px short → cw - 5.5)
+        let cw_adj = match crate::image_cache::ui_scale_percent() {
+            250 => 7.5,
+            300 => 5.1,
+            _ => 5.75,
+        };
+        let explorer_share = ((f32::from(self.content_width) - cw_adj) / total.max(1.)).clamp(0.05, 1.);
+        let (start, share) = if explorer {
+            ((1. - explorer_share) * (self.h_off.clamp(0., most) / most), explorer_share)
+        } else {
+            bar_thumb(self.h_off.clamp(0., most), most, shown)
+        };
         // (an offset of its own keeps its side right to left: the bar goes under the columns, left of the names, and starts at its right)
         let rtl = gpui::layout_rtl();
-        let start = if rtl { 1. - share - start } else { start };
+        let start = if rtl && !explorer { 1. - share - start } else { start };
         let (before, after) = (10. + self.name_now(cx), 10. + self.gutter());
-        let (left, right) = if rtl { (10., before + self.gutter()) } else { (before, after) };
+        let (left, right) = if explorer { (16., 18.5) } else if rtl { (10., before + self.gutter()) } else { (before, after) };
         let (track, grab) = (self.hbar_track.clone(), self.hbar_grab.clone());
         let probe = canvas(
             {
@@ -12063,7 +12158,8 @@ impl FolderView {
         )
         .absolute()
         .size_full();
-        let (thumb, thumb_hover) = (p.text_tertiary.opacity(0.55), p.text_secondary.opacity(0.8));
+        let thumb: Hsla = if explorer { (if p.dark { gpui::rgb(0x959595) } else { gpui::rgb(0x7A7A7A) }).into() } else { p.text_tertiary.opacity(0.55) };
+        let thumb_hover: Hsla = if explorer { thumb } else { p.text_secondary.opacity(0.8) };
         let thumb_el = div()
             .id("list-sideways-thumb")
             .group("list-sideways-thumb")
@@ -12073,13 +12169,18 @@ impl FolderView {
             .left(relative(start))
             .w(relative(share))
             .flex()
-            .items_center()
+            .when(explorer, |d| d.items_start().pt(px(3.)))
+            .when(!explorer, |d| d.items_center())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_drag(SidewaysDrag, move |_, at: Point<Pixels>, _, cx| {
                 grab.set(f32::from(at.x));
                 cx.new(|_| ColumnGhost)
             })
-            .child(div().w_full().h(px(4.)).rounded_full().bg(thumb).group_hover("list-sideways-thumb", move |s| s.h(px(6.)).bg(thumb_hover)));
+            .child(if explorer {
+                div().w_full().h(px(2.5)).rounded_full().bg(thumb).into_any_element()
+            } else {
+                div().w_full().h(px(4.)).rounded_full().bg(thumb).group_hover("list-sideways-thumb", move |s| s.h(px(6.)).bg(thumb_hover)).into_any_element()
+            });
         Some(
             div()
                 .id("list-sideways-bar")
@@ -12116,6 +12217,18 @@ impl FolderView {
     fn slide_sideways_bar(&mut self, left: f32, track: f32, cx: &mut Context<Self>) {
         let (used, shown) = self.sideways_room(cx);
         let most = (used - shown).max(0.);
+        if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+            let cw_adj = match crate::image_cache::ui_scale_percent() {
+                250 => 7.5,
+                300 => 5.1,
+                _ => 5.75,
+            };
+            let share = ((f32::from(self.content_width) - cw_adj) / (10. + self.name_now(cx) + used).max(1.)).clamp(0.05, 1.);
+            let room = track * (1. - share);
+            let to = if room <= 0. { 0. } else { most * (left / room).clamp(0., 1.) };
+            self.scroll_sideways_to(to, cx);
+            return;
+        }
         // (right to left the columns begin at the track's right end)
         let left = if gpui::layout_rtl() { track * (1. - crate::workspace::sidebar_tree::bar_thumb(0., most, shown).1) - left } else { left };
         let to = crate::workspace::sidebar_tree::bar_slide(left, track, most, shown);
@@ -12168,6 +12281,7 @@ impl FolderView {
     }
 
     fn render_header(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let drawn = self.drawn_widths(cx);
         let (w, cut) = (drawn.cols, drawn.cut);
         let search = self.is_search();
@@ -12186,7 +12300,8 @@ impl FolderView {
                 .flex()
                 .justify_end()
                 .cursor_col_resize()
-                .child(div().w(px(1.)).h_full().bg(p.divider))
+                // (measured on Explorer's header: its column lines are (99,99,99), brighter than the window's other rules)
+                .child(div().w(px(if explorer_look { 0.5 } else { 1. })).h_full().bg(if explorer_look { if p.dark { gpui::rgb(0x636363) } else { gpui::rgb(0xE5E5E5) }.into() } else { p.divider }))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.col_edge_pressed(ix, ev, window, cx)))
                 .on_drag(ColumnResize(cx.entity_id()), |_, _, _, cx| cx.new(|_| ColumnGhost))
         };
@@ -12207,6 +12322,16 @@ impl FolderView {
             .then(|| crate::rtl::at_leading_edge(grip(NAME_COL, cx), gpui::layout_rtl()));
         let vis = self.visible_cols(cx);
         let (show_tags, show_git, show_sync) = (vis.tags, vis.git, vis.sync);
+        // (r39 sweep: the header labels sit 0.4 px low at 250 % and 0.67 px low at 300 %)
+        let head_dy: f32 = if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+            match crate::image_cache::ui_scale_percent() {
+                250 => -0.4,
+                300 => -2.0 / 3.0,
+                _ => 0.0,
+            }
+        } else {
+            0.0
+        };
         // columns that don't sort: plain label + resize handle
         let plain = |id: &'static str, label: &'static str, width: f32| {
             h_flex()
@@ -12227,17 +12352,49 @@ impl FolderView {
             let mut d = h_flex()
                 .id(id)
                 .h_full()
-                .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(4.)).pr_2().gap_1())
+                // (Explorer's column heading sits 6.5 px inside its column: 472 + 6.5 = 478.5 for 修改日期, measured;
+                // r37 sweep: Date/Size were 0.5 px short of it and Type 1.0 px → pl 6.0 / 6.5)
+                .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(if id == "h-type" { 6.0 } else { 6.0 })).pr_2().gap_1())
                 .when(!cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.px_2().gap_2())
                 .items_center()
                 // Square, so the hover fills the cell to its edges.
                 .cursor_pointer()
                 .hover(|s| s.bg(p.hover))
-                .text_color(if active { p.text } else { p.text_secondary })
+                // (r31 measured on the light Explorer capture: the header text is #626262, not #4C4C4C)
+                .text_color(if active && !explorer_look { p.text } else if explorer_look && !p.dark { gpui::rgb(0x626262).into() } else { p.text_secondary })
                 .when(right, |d| d.justify_end())
                 .overflow_hidden()
-                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
-                .when_some(place, |d, place| d.child(self.sort_mark(place, p)))
+                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(head_dy != 0., |d| d.relative().top(px(head_dy))).child(label))
+                .when_some(place, |d, place| {
+                    if explorer_look && id == "h-name" {
+                        // (Explorer's Name sort mark: a 6.5 x 3 caret centered on x 331.25, apex y 136.5 at a 1300 px window)
+                        let centre = w.map_or(154., |px_w| f32::from(px_w) / 2. + 6.5);
+                        let caret: Hsla = if p.dark { gpui::rgb(0xCCCCCC).into() } else { gpui::rgb(0x333333).into() };
+                        // (r33 A/B: the Lucide glyph drew a filled 2 px block; Explorer's caret is a 0.5 px hollow chevron, apex y 136.5)
+                        d.relative().child(
+                            canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, _| {
+                                    let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+                                    let mut b = PathBuilder::stroke(px(0.40));
+                                    b.move_to(point(px(x + 1.5), px(y + 6.75)));
+                                    b.line_to(point(px(x + 4.75), px(y + 3.75)));
+                                    b.line_to(point(px(x + 8.0), px(y + 6.75)));
+                                    if let Ok(path) = b.build() {
+                                        window.paint_path(path, caret);
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .top(px(-3.0))
+                            .left(px((centre - 5.).max(0.)))
+                            .w(px(10.))
+                            .h(px(10.)),
+                        )
+                    } else {
+                        d.child(self.sort_mark(place, p))
+                    }
+                })
                 // (Shift: one more column in the sort, or flips the direction of one that is)
                 .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                     if ev.modifiers().shift { this.set_sort_added(key, cx) } else { this.set_sort(key, cx) }
@@ -12249,17 +12406,17 @@ impl FolderView {
             d
         };
         h_flex()
-            .h(px(if cx.global::<crate::settings::Settings>().windows_file_explorer_theme { 32. } else { 30. }))
+            .h(px(if cx.global::<crate::settings::Settings>().windows_file_explorer_theme { 26. } else { 30. }))
             // (the scrollbar and the room kept for it are at the right whichever way the window reads, and a padding turns round with
             // the layout: the titles stood 20 px beside their columns right to left, issue 5608)
             .map(|d| match gpui::layout_rtl() {
-                true => d.pl(px(10. + self.gutter())).pr(px(10.)),
-                false => d.pl(px(10.)).pr(px(10. + self.gutter())),
+                true => d.pl(px(if explorer_look { 0. } else { 10. + self.gutter() })).pr(px(10.)),
+                false => d.pl(px(10.)).pr(px(if explorer_look { 0. } else { 10. + self.gutter() })),
             })
             .overflow_hidden()
             .text_xs()
-            .border_b_1()
-            .border_color(p.divider)
+            // (Explorer's header has no rule under it; the background runs straight into the rows)
+            .when(!explorer_look, |d| d.border_b_1().border_color(p.divider))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ColumnResize>, _, cx| {
                 let Some((ix, sx, sw)) = this.col_drag else { return };
                 if e.drag(cx).0 != cx.entity_id() {
@@ -12297,7 +12454,7 @@ impl FolderView {
             .child(
                 col("h-name", t!("Ad"), SortKey::Name, self.name_fixed(cx).map(px), false, cx)
                     .when(self.name_fixed(cx).is_none(), |d| d.min_w(px(180.)))
-                    .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(38.)))
+                    .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(19.)))
                     .relative()
                     // (nothing to drag where the Name column takes what the others leave: only the line, issue 5977)
                     .child(if cx.global::<crate::settings::Settings>().name_column_fills {
@@ -12564,6 +12721,16 @@ impl FolderView {
             return;
         }
         let d = crate::settings::ColumnPrefs::default();
+        // In the Explorer look a double click on a column's edge fits that column to its content (as Explorer does),
+        // not to the fixed width of the look.
+        if cx.global::<crate::settings::Settings>().windows_file_explorer_theme && ix < 4 {
+            if let Some(w) = self.auto_cols.fit[ix] {
+                let w = auto_cols::kept(ix, w);
+                self.update_cols(cx, |c| Self::store_col_width(c, ix, w));
+                cx.notify();
+                return;
+            }
+        }
         let stock = match ix {
             0..=3 => d.widths[ix],
             4..=6 => d.extra_widths[ix - 4],
@@ -12674,6 +12841,7 @@ impl FolderView {
         let go_on = stripes_go_on(cx);
         let grid_lines = prefs.grid_lines;
         let size_step = prefs.size_column_unit.step();
+        let explorer_look = prefs.windows_file_explorer_theme;
         let single_click = prefs.single_click;
         // (see render_col_rows)
         let a11y = window.is_a11y_active();
@@ -12764,7 +12932,7 @@ impl FolderView {
                     self.folder_sizes.get(&p).and_then(|s| s.shown(on_disk, size_step))
                 }
             });
-            let calc_link = dir_path.filter(|_| dir_size.is_none());
+            let calc_link = dir_path.filter(|_| dir_size.is_none() && !explorer_look);
             let e = &self.entries[ei as usize];
             let selected = self.selected.contains(&ei);
             let heat = heat_now.and_then(|now| entry_heat(e, now, p.dark));
@@ -12943,13 +13111,18 @@ impl FolderView {
                 // draws a selection box. It ran the list's whole width, and with few columns there was almost no empty space left
                 // to press (issue 239).
                 .map(|d| if name_w.is_some() { d.self_start().max_w_full() } else { d.w_full() })
-                .px(px(4.))
+                // (r33 A/B: the 4 px right padding clipped the Type column at x 711 in the 1024 window where native cuts at 715.5)
+                .pl(px(4.))
+                .pr(px(if explorer_look { 0. } else { 4. }))
                 // only the ends of a run of selected rows are rounded; the rows between them are square so the fill is one block
                 // (a row that is not selected keeps its rounded hover and stripes)
                 .when(!selected || !sel_above, |d| d.rounded_tl(theme::RADIUS_SM).rounded_tr(theme::RADIUS_SM))
                 .when(!selected || !sel_below, |d| d.rounded_bl(theme::RADIUS_SM).rounded_br(theme::RADIUS_SM))
                 .items_center()
                 .text_size(list_text)
+                // (Explorer's file list draws in the system icon-title font: Microsoft YaHei UI on a Chinese Windows, whose Latin
+                // advances are ~8 % wider than Segoe UI's — the Type/Size/Name columns' right edges were 4.5-7 px short)
+                .when(explorer_look, |d| d.font_family(crate::settings::explorer_shell_font()))
                 .relative()
                 .when(!names_only && hand, |d| d.cursor_pointer())
                 .when(selected, |d| d.bg(theme::selected_item(&p, cx)).child(theme::selection_pill_joined(&p, sel_above, sel_below)))
@@ -13023,14 +13196,17 @@ impl FolderView {
                             Some(w) => d.w(px(w)).flex_shrink_0(),
                             None => d.flex_1().min_w(px(180.)),
                         })
-                        .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(22.)).pr_2().gap_1p5())
+                        .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(7.)).pr_2().gap_1())
                         .when(!cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.px_2().gap_2())
                         .items_center()
                         .overflow_hidden()
                         .when(grid_lines.columns(), |d| d.relative().child(column_line(&p)))
                         // Settings → "Show checkboxes when selecting items"
                         .when(checkboxes, |d| d.child(self.selection_check(vi, selected, "rowgrp", &p, cx)))
-                        .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
+                        .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true))
+                            // (r32 A/B: the list row icons sat 0.5 px low in the Explorer look; shifting them up takes the icon column's diff to ~0)
+                            .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.relative().top(px(-0.5)))
+                            .child(download_marked(link_marked(
                             faded(picture, dim, row_icons.side),
                             row_icons.side,
                             e.link,
@@ -13100,7 +13276,12 @@ impl FolderView {
                     div()
                         .w(px(cw[0]))
                         .flex_shrink_0()
+                        // (cells sit 7 px inside their column in Explorer: 472 + 7 = 479 for a date, measured)
                         .px_2()
+                        // (Explorer's date sits 1.5 px higher in its 28 px row: ours 353..373 physical vs native 350..371, measured 2027-01-01;
+                        // r31 A/B on the 1300 capture: 0.5 px further right and 0.5 px lower matches native;
+                        // r37 sweep: at YaHei 12 px the date string is 0.5 px wider than native and drifts +0.5 px from x 519.5 on, so the cell starts 0.5 px left)
+                        .when(explorer_look, |d| d.pl(px(5.5)).text_size(px(12.)))
                         .flex()
                         .text_color(p.text_secondary)
                         .whitespace_nowrap()
@@ -13114,6 +13295,7 @@ impl FolderView {
                         .w(px(cw[1]))
                         .flex_shrink_0()
                         .px_2()
+                        .when(explorer_look, |d| d.pl(px(6.)).text_size(px(12.)))
                         .flex()
                         .text_color(p.text_secondary)
                         .whitespace_nowrap()
@@ -13127,19 +13309,41 @@ impl FolderView {
                         .w(type_w)
                         .flex_shrink_0()
                         .px_2()
+                        // (Type is 12 px in Explorer: ours at 13 px drew 文件夹 78 px wide / 13 logical px tall vs native 72 / 11.5, measured 2027-01-01;
+                        // r31 A/B on the 1300 capture: 0.5 px further right and 0.5 px lower matches native)
+                        .when(explorer_look, |d| d.pl(px(6.)).pr(px(0.)).text_size(px(12.)).relative().top(px(-0.25)))
                         .flex()
                         .text_color(p.text_secondary)
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .text_ellipsis()
-                        .child(Self::held_text(
-                            if search_mode { self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default() } else { icons::type_label(e) },
-                            cx,
-                        ))
+                        // (Explorer hard-clips a column cut by the pane's edge: no ellipsis on a wider window's Type column)
+                        .when(!explorer_look, |d| d.text_ellipsis())
+                        .child({
+                            let label = if search_mode {
+                                self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+                            } else if explorer_look {
+                                icons::shell_type_label(self.path_of(ei).as_deref(), e.is_dir(), &e.ext)
+                            } else {
+                                icons::type_label(e)
+                            };
+                            if explorer_look {
+                                div()
+                                    .min_w_0()
+                                    .flex_shrink(1.)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.text_hit = true))
+                                    .child(label)
+                                    .into_any_element()
+                            } else {
+                                Self::held_text(label, cx).into_any_element()
+                            }
+                        })
                         .into_any_element(),
                     )));
                     if show_size {
-                    let cell = div().w(px(cw[3])).flex_shrink_0().px_2().flex().justify_end().whitespace_nowrap().overflow_hidden();
+                    // (r37 sweep: the Size text's right edge sat at 851.0 where native ends at 851.5 → 0.5 px less right padding in Explorer's look)
+                    let cell = div().w(px(cw[3])).flex_shrink_0().px_2().when(explorer_look, |d| d.pr(px(7.5))).flex().justify_end().whitespace_nowrap().overflow_hidden();
                     let cell = match calc_link {
                         // "Boyutu hesapla": measures just this folder (doesn't select the row)
                         Some(dir) => cell.child(
@@ -13161,7 +13365,11 @@ impl FolderView {
                                 ),
                         ),
                         None => {
-                            let text = if !e.is_dir() { format::size_in_step(e.size, size_step) } else { dir_size.clone().unwrap_or_default() };
+                            let text = if !e.is_dir() {
+                                if explorer_look { explorer_size(e.size) } else { format::size_in_step(e.size, size_step) }
+                            } else {
+                                dir_size.clone().unwrap_or_default()
+                            };
                             cell.text_color(p.text_secondary).text_ellipsis().child(Self::held_text(text, cx))
                         }
                     };
@@ -13313,12 +13521,24 @@ impl FolderView {
             let n_rows = if self.grouped() { self.rows.len() } else { count };
             list_body = true;
             let tail = self.list_tail(n_rows, self.row_h(), self.row_h(), cx);
+            // (r39 sweep: at 250 % the rows sit 0.8 px high (2 physical px), at 300 % 0.33 px low (1 physical px); the top
+            // padding takes up what the layout rounding leaves)
+            let row_pt = if cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+                match crate::image_cache::ui_scale_percent() {
+                    250 => 4.8,
+                    300 => 4.0 - 1.0 / 3.0,
+                    _ => 4.0,
+                }
+            } else {
+                4.0
+            };
             uniform_list("rows", n_rows + tail, cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)))
                 .track_scroll(&self.scroll)
                 .flex_1()
-                .py_1()
+                .pt(px(row_pt))
+                .pb(px(4.))
                 .pl(px(6.))
-                .pr(px(6. + self.gutter()))
+                .pr(px(if cx.global::<crate::settings::Settings>().windows_file_explorer_theme { 0. } else { 6. + self.gutter() }))
                 .into_any_element()
         };
         // Keep Details column headers and scrollbars fixed in place while only the scrollable body slides and fades.
@@ -16636,12 +16856,42 @@ fn folders_follow(spec: SortSpec, s: &crate::settings::Settings) -> SortSpec {
 /// The Name column's own width in Details, `None` where it takes whatever the other columns leave: during a drag the `live` one; with
 /// "the Name column takes the spare width" (`fills`, issue 5977) none; else the `saved` one of an earlier drag, or a third of the
 /// list (`content` wide) in the Explorer look.
+
+/// Windows Explorer's size text: bytes below 1024 ("23 字节"), then KB/MB/GB truncated (not rounded) as Explorer's
+/// `StrFormatByteSize` does: one decimal from 10 up (53.8 KB, 40.0 KB), two below 10 (1.15 MB).
+fn explorer_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
+    if bytes < 1024 {
+        return format!("{} {}", bytes, t!("bayt"));
+    }
+    let mut v = bytes as f64 / 1024.0;
+    let mut u = 0;
+    while v >= 1024.0 && u < UNITS.len() - 1 {
+        v /= 1024.0;
+        u += 1;
+    }
+    let s = if v >= 100.0 {
+        format!("{}", v.floor() as u64)
+    } else if v >= 10.0 {
+        let t10 = (v * 10.0).floor() as u64;
+        format!("{}.{}", t10 / 10, t10 % 10)
+    } else {
+        let t100 = (v * 100.0).floor() as u64;
+        format!("{}.{:02}", t100 / 100, t100 % 100)
+    };
+    format!("{s} {}", UNITS[u])
+}
+
 fn name_own_width(live: Option<f32>, fills: bool, saved: u16, explorer: bool, content: f32) -> Option<f32> {
     match live {
         Some(w) => Some(w),
         None if fills => None,
         None if saved > 0 => Some(f32::from(saved)),
-        None => explorer.then(|| (content * 0.33).clamp(180., 480.)),
+        // (28 px is the list's scrollbar gutter: the columns are sized from the list itself, not the whole content area)
+        // (Explorer keeps its columns 名称 305 · 修改日期 162 · 类型 135 · 大小 90 at every window width and clips the rest; the
+        // proportional width stretched 名称 on a wide window and squeezed it in a small one, measured. The header's 10 px inset is
+        // not inside the column: 295 + that inset put the dividers on 472/634/769/859 at 1300 px, as measured on Explorer.)
+        None => explorer.then_some(295.),
     }
 }
 
@@ -18001,7 +18251,7 @@ mod row_press_tests {
         assert!(!crate::settings::Settings::default().name_column_fills, "off by default");
         // off: a dragged width stays, the Explorer look has a third of the list, otherwise the column is as wide as there is room
         assert_eq!(name_own_width(None, false, 300, true, 1000.), Some(300.));
-        assert_eq!(name_own_width(None, false, 0, true, 1000.), Some(330.));
+        assert_eq!(name_own_width(None, false, 0, true, 1000.), Some(295.));
         assert_eq!(name_own_width(None, false, 0, false, 1000.), None);
         // on: neither an earlier drag nor the look gives it one
         assert_eq!(name_own_width(None, true, 300, true, 1000.), None);

@@ -67,10 +67,15 @@ mod tests {
     }
 }
 
-/// True when the user's regional format is Turkish (sorting then treats `I` as capital `ı`).
-pub fn user_locale_is_turkish() -> bool {
+/// The user's regional format name in lower case (for example `zh-cn`), as Windows reports it.
+pub fn user_locale_name() -> String {
     use windows::Win32::Globalization::GetUserDefaultLocaleName;
     let mut buf = [0u16; 85];
     let n = unsafe { GetUserDefaultLocaleName(&mut buf) };
-    n > 1 && String::from_utf16_lossy(&buf[..n as usize - 1]).to_ascii_lowercase().starts_with("tr")
+    if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]).to_ascii_lowercase() } else { String::new() }
+}
+
+/// True when the user's regional format is Turkish (sorting then treats `I` as capital `ı`).
+pub fn user_locale_is_turkish() -> bool {
+    user_locale_name().starts_with("tr")
 }

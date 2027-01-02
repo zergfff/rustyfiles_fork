@@ -18,7 +18,23 @@ pub(crate) trait SettingsExt {
 
 impl SettingsExt for Settings {
     fn load() -> Self {
-        let s = Settings::load_raw();
+        let mut s = Settings::load_raw();
+        #[cfg(target_os = "windows")]
+        if s.windows_file_explorer_theme {
+            // (the Explorer look takes its defaults from Windows' own Explorer — 查看 ▸ 显示: file extensions, hidden files and
+            // protected OS files are what this user's Explorer\Advanced says, the same switches Explorer's checkboxes set)
+            use rf_core::desktop::registry::{Hive, RegRead};
+            let reg = rf_win::desktop::registry::SystemRegistry;
+            let key = rf_core::desktop::virtuals::KEY_ADVANCED;
+            if let Some(v) = reg.dword(Hive::CurrentUser, key, "HideFileExt") {
+                s.show_extensions = v == 0;
+            }
+            if let Some(v) = reg.dword(Hive::CurrentUser, key, "Hidden") {
+                s.show_hidden = v >= 1;
+                let sup = reg.dword(Hive::CurrentUser, key, "ShowSuperHidden").unwrap_or(0);
+                s.show_system_files = v == 2 && sup == 1;
+            }
+        }
         s.apply_side_effects();
         s
     }
@@ -64,10 +80,15 @@ impl SettingsExt for Settings {
         // (the system's own short date and time for the "System" style and older dates, issue 59; set once)
         rf_core::format::set_system_format(rf_win::datefmt::short_date_time);
         rf_core::format::set_system_date(rf_win::datefmt::short_date);
-        rf_core::format::set_date_style(match self.date_format {
-            DatePref::Application => rf_core::format::DateStyle::Relative,
-            DatePref::System => rf_core::format::DateStyle::Local,
-            DatePref::Universal => rf_core::format::DateStyle::Universal,
+        // (the Explorer look writes dates as Windows does, whatever the app's own date format says)
+        rf_core::format::set_date_style(if self.windows_file_explorer_theme {
+            rf_core::format::DateStyle::Local
+        } else {
+            match self.date_format {
+                DatePref::Application => rf_core::format::DateStyle::Relative,
+                DatePref::System => rf_core::format::DateStyle::Local,
+                DatePref::Universal => rf_core::format::DateStyle::Universal,
+            }
         });
         rf_core::format::set_decimal_sizes(self.decimal_sizes);
         rf_core::format::set_binary_prefixes(self.binary_prefixes);
@@ -303,8 +324,32 @@ pub(crate) fn refresh_interface_font(cx: &mut App) -> SharedString {
         rf_ui::theme::system_font(cx)
     };
     cx.set_global(InterfaceFont(family.clone()));
+    // (Explorer's file list, navigation pane and item count draw in the system icon-title font, which on a Chinese Windows is
+    // Microsoft YaHei UI: its Latin advances are ~8 % wider than Segoe UI's at the same 12 px, and the list view is measured in it)
+    EXPLORER_SHELL_FONT.get_or_init(|| {
+        // (r38: `cfg!` still type-checks both arms; rf-linux has no `encoding::user_locale_name`, so the call needs `cfg`)
+        #[cfg(windows)]
+        let choices: &[&str] = if rf_win::encoding::user_locale_name().starts_with("zh") { &["Microsoft YaHei UI", "Microsoft YaHei"] } else { &["Segoe UI"] };
+        #[cfg(not(windows))]
+        let choices: &[&str] = &[".SystemUIFont"];
+        let system = cx.text_system();
+        for &name in choices {
+            let id = system.resolve_font(&font(name));
+            if system.get_font_for_id(id).is_some_and(|face| face.family.as_str() == name) {
+                return name.into();
+            }
+        }
+        family.clone()
+    });
     family
 }
+
+/// The typeface Explorer's file list, navigation pane and item count are drawn in (see [`refresh_interface_font`]).
+pub(crate) fn explorer_shell_font() -> SharedString {
+    EXPLORER_SHELL_FONT.get().cloned().unwrap_or_else(|| "Segoe UI".into())
+}
+
+static EXPLORER_SHELL_FONT: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
 
 /// Effective font family for the dock islands and panels: follows the app's `font`, trimmed (`None` when unset or blank, or when the
 /// Dock is to keep Windows' own).
@@ -382,6 +427,15 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
         crate::hyperdrive::apply(s.hyperdrive_enabled, cx);
     }
     s.apply_side_effects();
+    // Explorer's 查看 ▸ 显示 ▸ 文件扩展名 writes its checkbox's value back to the registry, which the next start reads (rubric
+    // view-show-ext-toggle: without it the toggle was lost on restart because load() takes HideFileExt from HKCU again)
+    #[cfg(windows)]
+    if s.windows_file_explorer_theme && s.show_extensions != old.show_extensions {
+        let v = if s.show_extensions { 0 } else { 1 };
+        if let Err(e) = rf_win::desktop::registry::write_explorer_advanced("HideFileExt", v) {
+            log::warn!("settings: Explorer's HideFileExt was not written: {e:#}");
+        }
+    }
     if window_changed {
         apply_window_theme(cx);
     }

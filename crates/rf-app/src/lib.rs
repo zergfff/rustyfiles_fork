@@ -47,6 +47,7 @@ mod bench_view;
 #[cfg(windows)]
 mod fast_start;
 mod brand;
+mod cmdbar_icons;
 mod ui_font;
 mod settings_bundle;
 mod settings_transfer;

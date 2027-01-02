@@ -27,11 +27,10 @@ pub const DEFAULT: [&str; 37] = [
     "viewdetails", "viewlist", "viewcards", "viewgrid", "viewphotos", "viewcolumns", "more",
 ];
 
-/// The left group in the Windows File Explorer look (Sort and View stand in it there, Properties at its end).
-pub const DEFAULT_EXPLORER: [&str; 40] = [
-    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "rotateleft", "rotateright", "delete", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh", "undo",
-    "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract", "organize",
-    "viewdetails", "viewlist", "viewcards", "viewgrid", "viewphotos", "viewcolumns", SEP, "sort", "view", "more", "props",
+/// The left group in the Windows File Explorer look: what Windows 11's own command bar carries (New, clipboard and item
+/// commands, Sort, View, More) with a line after New, after Delete and before More.
+pub const DEFAULT_EXPLORER: [&str; 13] = [
+    "new", SEP, "cut", "copy", "paste", "rename", "share", "delete", SEP, "sort", "view", SEP, "more",
 ];
 
 fn default_of(explorer: bool) -> &'static [&'static str] {
@@ -64,7 +63,7 @@ pub fn order(saved: &[String], explorer: bool) -> Vec<String> {
 
 /// The right group's buttons in the ordinary look and in the Windows File Explorer look (there Sort and View stand in the left group).
 const RIGHT: [&str; 4] = ["filter", "sort", "view", "preview"];
-const RIGHT_EXPLORER: [&str; 2] = ["filter", "preview"];
+const RIGHT_EXPLORER: [&str; 1] = ["details"];
 
 /// The right group's order (issue 405: "allow users to arrange the order of the items on the right side"): the saved names this look
 /// has, each once, then the ones the saved list does not name in their default order.
